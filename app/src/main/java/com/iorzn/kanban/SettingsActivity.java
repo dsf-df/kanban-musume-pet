@@ -30,8 +30,9 @@ public class SettingsActivity extends Activity {
   private LinearLayout apiBox; private final List<String> modeIds = new ArrayList<>();
   private Switch swMcp, swMcpLan; private EditText etMcpPort; private TextView mcpToken, mcpSnippet, mcpStatus; private final Handler tick = new Handler();
   private Spinner spAg; private EditText etAgBase, etAgModel, etAgKey; private Switch swAgVision; private TextView agKeyState; private int agLoaded = -1;
-  private static final String[] AG_IDS = {Store.AG_MUSE, Store.AG_OPENAI, Store.AG_GEMINI, Store.AG_CUSTOM};
-  private static final String[] AG_NAMES = {"Muse（Meta，默认）", "OpenAI", "Google Gemini", "自定义 OpenAI 兼容（中转站等）"};
+  private static final String[] AG_IDS = {Store.AG_MUSE, Store.AG_MUSE_APP, Store.AG_OPENAI, Store.AG_GEMINI, Store.AG_CUSTOM};
+  private static final String[] AG_NAMES = {"Muse（Meta，默认）", "Muse App（免费，模拟操作）", "OpenAI", "Google Gemini", "自定义 OpenAI 兼容（中转站等）"};
+  private Spinner spTarget; private TextView targetLabel; private EditText etMusePkg; private final List<String> targetIds = new ArrayList<>();
   private static final String[] PROV_IDS = {Chars.P_OPENAI, Chars.P_GEMINI, Chars.P_ANTHROPIC};
   private static final String[] PROV_NAMES = {"OpenAI 兼容（OpenAI / xAI Grok / DeepSeek / 中转站）", "Google Gemini", "Anthropic Claude"};
 
@@ -47,6 +48,8 @@ public class SettingsActivity extends Activity {
     spChar = new Spinner(this); List<String> names = new ArrayList<>(); for (Chars.Ch c : Chars.ALL) names.add(c.name + "（" + c.tag + "）");
     spChar.setAdapter(adapter(names)); l.addView(spChar);
     spMode = new Spinner(this); l.addView(spMode);
+    targetLabel = Ui.p(this, "免费模式 / 直接打开 使用的 App"); l.addView(targetLabel);
+    spTarget = new Spinner(this); l.addView(spTarget);
     modeHelp = Ui.p(this, ""); l.addView(modeHelp);
 
     apiBox = new LinearLayout(this); apiBox.setOrientation(LinearLayout.VERTICAL); l.addView(apiBox);
@@ -61,6 +64,8 @@ public class SettingsActivity extends Activity {
     keyState = Ui.p(this, ""); apiBox.addView(keyState);
     apiBox.addView(Ui.btn(this, "清除这个角色的 Key", v -> { st.saveApi(cur.id, PROV_IDS[spProv.getSelectedItemPosition()], etBase.getText().toString(), etModel.getText().toString(), ""); load(); toast("已清除"); }, false));
     apiBox.addView(Ui.p(this, "免费申请 Gemini Key：aistudio.google.com → Get API key。OpenAI：platform.openai.com/api-keys。语音识别不可用的手机，会用这里的 OpenAI 或 Gemini Key 把语音转成文字。"));
+    l.addView(Ui.p(this, "Muse App 包名（默认 com.facebook.aura，Google Play「Muse from Meta」；一般不用改）"));
+    etMusePkg = edit(); etMusePkg.setText(st.musePkg()); l.addView(etMusePkg);
     l.addView(Ui.btn(this, "💾 保存这个角色的设置", v -> save(), true));
 
     l.addView(Ui.h2(this, "🤖 代理模式大脑"));
@@ -120,6 +125,10 @@ public class SettingsActivity extends Activity {
       @Override public void onItemSelected(AdapterView<?> a, View v, int i, long id) { updateModeUi(); }
       @Override public void onNothingSelected(AdapterView<?> a) {}
     });
+    spTarget.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+      @Override public void onItemSelected(AdapterView<?> a, View v, int i, long id) { updateModeUi(); }
+      @Override public void onNothingSelected(AdapterView<?> a) {}
+    });
     spProv.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
       @Override public void onItemSelected(AdapterView<?> a, View v, int i, long id) { hints(); }
       @Override public void onNothingSelected(AdapterView<?> a) {}
@@ -151,7 +160,11 @@ public class SettingsActivity extends Activity {
 
   private void load() {
     modeIds.clear(); List<String> labels = new ArrayList<>();
-    if (!cur.app.isEmpty()) { modeIds.add(Store.M_OPEN); labels.add("直接打开 " + cur.appName + " App"); modeIds.add(Store.M_FREE); labels.add("免费模式（模拟操作 " + cur.appName + "）"); }
+    modeIds.add(Store.M_OPEN); labels.add("直接打开 App"); modeIds.add(Store.M_FREE); labels.add("免费模式（模拟操作 App）");
+    targetIds.clear(); List<String> tl = new ArrayList<>();
+    if (!cur.app.isEmpty()) { targetIds.add("own"); tl.add(cur.appName + "（" + cur.app + "）"); }
+    targetIds.add("muse"); tl.add("Muse App（Meta，" + st.musePkg() + "）");
+    spTarget.setAdapter(adapter(tl)); spTarget.setSelection(Math.max(0, targetIds.indexOf(st.target(cur))));
     modeIds.add(Store.M_API); labels.add("API（自己的 Key）"); modeIds.add(Store.M_NONE); labels.add("仅桌宠（不聊天）");
     spMode.setAdapter(adapter(labels));
     int mi = modeIds.indexOf(st.mode(cur)); spMode.setSelection(Math.max(0, mi));
@@ -169,15 +182,21 @@ public class SettingsActivity extends Activity {
     String m = modeIds.get(Math.max(0, spMode.getSelectedItemPosition()));
     apiBox.setVisibility(Store.M_API.equals(m) ? View.VISIBLE : View.GONE);
     String help;
-    if (Store.M_OPEN.equals(m)) help = Launch.installed(this, cur.app) ? "单击她 → 打开 " + cur.appName + "。" : "⚠️ 没检测到 " + cur.appName + " App，请先安装。";
-    else if (Store.M_FREE.equals(m)) help = (Launch.installed(this, cur.app) ? "" : "⚠️ 没检测到 " + cur.appName + " App。") + (Store.a11yOn(this) ? "无障碍已开启。单击她说话或打字，她会去 " + cur.appName + " 里帮你问。" : "⚠️ 还没开启无障碍服务，见下方说明。");
+    boolean appMode = Store.M_OPEN.equals(m) || Store.M_FREE.equals(m);
+    spTarget.setVisibility(appMode ? View.VISIBLE : View.GONE); targetLabel.setVisibility(appMode ? View.VISIBLE : View.GONE);
+    String tid = targetIds.get(Math.max(0, Math.min(targetIds.size() - 1, spTarget.getSelectedItemPosition())));
+    String tp = "muse".equals(tid) ? st.musePkg() : cur.app, tn = "muse".equals(tid) ? "Muse" : cur.appName;
+    if (Store.M_OPEN.equals(m)) help = Launch.installed(this, tp) ? "单击她 → 打开 " + tn + "。" : "⚠️ 没检测到 " + tn + " App，请先安装。";
+    else if (Store.M_FREE.equals(m)) help = (Launch.installed(this, tp) ? "" : "⚠️ 没检测到 " + tn + " App。") + (Store.a11yOn(this) ? "无障碍已开启。单击她说话或打字，她会去 " + tn + " 里帮你问。" : "⚠️ 还没开启无障碍服务，见下方说明。") + ("muse".equals(tid) ? "\nMuse App 的界面识别是按通用规则猜的，失败时用下方「🐞 调试」导出节点发给开发者。" : "");
     else if (Store.M_API.equals(m)) help = "单击她说话或打字，直接调用 API 回复，AI 会自己挑表情和姿势。";
     else help = "单击/双击只会换表情说台词。";
     modeHelp.setText(help);
   }
   private void save() {
+    st.setMusePkg(etMusePkg.getText().toString());
     String m = modeIds.get(Math.max(0, spMode.getSelectedItemPosition()));
     st.setMode(cur.id, m);
+    if (!targetIds.isEmpty()) st.setTarget(cur.id, targetIds.get(Math.max(0, Math.min(targetIds.size() - 1, spTarget.getSelectedItemPosition()))));
     String k = etKey.getText().toString().trim();
     st.saveApi(cur.id, PROV_IDS[spProv.getSelectedItemPosition()], etBase.getText().toString().trim(), etModel.getText().toString().trim(), k.isEmpty() ? null : k);
     load(); toast("已保存 " + cur.name + " 的设置");
@@ -220,8 +239,11 @@ public class SettingsActivity extends Activity {
     String p = AG_IDS[spAg.getSelectedItemPosition()];
     etAgBase.setHint(Store.AG_CUSTOM.equals(p) ? "https://你的中转/v1" : Store.agDefBase(p)); etAgModel.setHint(Store.agDefModel(p));
     etAgKey.setHint(Store.AG_GEMINI.equals(p) ? "AIza…" : "粘贴 API Key");
+    boolean mApp = Store.AG_MUSE_APP.equals(p);
+    etAgBase.setEnabled(!mApp); etAgModel.setEnabled(!mApp); etAgKey.setEnabled(!mApp); swAgVision.setEnabled(!mApp);
     boolean has = !st.sp().getString("agkey_" + p, "").isEmpty();
-    agKeyState.setText(has ? "✅ 已保存这个接口类型的 Key（留空保存则保持不变）" : "还没有 Key");
+    if (mApp) agKeyState.setText("⚠️ 实验功能，很慢：每一步都要切到 Muse App 发一条消息、等它回复、再切回原来的 App 执行（每步约 20~60 秒）。不需要 Key，但要先装好并登录 Muse App（包名见上方），并开启无障碍。识别失败时用「🐞 调试」导出 Muse 的界面节点。");
+    else agKeyState.setText(has ? "✅ 已保存这个接口类型的 Key（留空保存则保持不变）" : "还没有 Key");
   }
   private void saveAgent() {
     String k = etAgKey.getText().toString().trim();
@@ -230,6 +252,7 @@ public class SettingsActivity extends Activity {
   }
   private void testAgent() {
     saveAgent();
+    if (Store.AG_MUSE_APP.equals(st.agProv())) { toast(Launch.installed(this, st.musePkg()) ? "Muse App 模式不走网络接口：已检测到 Muse App，直接去用代理模式试试" : "没检测到 Muse App（" + st.musePkg() + "）"); return; }
     if (!st.agHasKey()) { toast("先填 API Key"); return; }
     toast("正在连接 " + st.agModel() + " …");
     new Thread(() -> {
@@ -241,8 +264,9 @@ public class SettingsActivity extends Activity {
   }
   private void debugDump() {
     if (DriveService.instance == null) { toast("请先开启无障碍服务「看板娘·免费模式」"); return; }
-    if (cur.app.isEmpty() || !Launch.installed(this, cur.app)) { toast("没检测到 " + (cur.app.isEmpty() ? "对应" : cur.appName) + " App"); return; }
-    Launch.openPkg(this, cur.app); toast("5 秒后导出当前界面…");
+    String dp = st.appPkg(cur);
+    if (!Launch.installed(this, dp)) { toast("没检测到 " + st.appName(cur) + " App（" + dp + "）"); return; }
+    Launch.openPkg(this, dp); toast("5 秒后导出当前界面…");
     new Handler().postDelayed(() -> { DriveService d = DriveService.instance; if (d != null) Toast.makeText(getApplicationContext(), "已导出：" + d.dump(), Toast.LENGTH_LONG).show(); }, 5000);
   }
   private void shareDump() {

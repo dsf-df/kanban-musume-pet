@@ -104,7 +104,15 @@ public final class Store {
   }
 
   // ---- 代理模式大脑 ----
-  public static final String AG_MUSE = "muse", AG_OPENAI = "openai", AG_GEMINI = "gemini", AG_CUSTOM = "custom";
+  public static final String AG_MUSE = "muse", AG_OPENAI = "openai", AG_GEMINI = "gemini", AG_CUSTOM = "custom", AG_MUSE_APP = "museapp";
+  public static final String DEF_MUSE_PKG = "com.facebook.aura";
+  public String musePkg() { String s = sp.getString("muse_pkg", "").trim(); return s.isEmpty() ? DEF_MUSE_PKG : s; }
+  public void setMusePkg(String p) { sp.edit().putString("muse_pkg", p == null ? "" : p.trim()).apply(); }
+  /** 免费模式 / 直接打开 的目标 App：own = 角色自己的官方 App，muse = Meta 的 Muse App。 */
+  public String target(Chars.Ch c) { if (c.app.isEmpty()) return "muse"; return sp.getString("target_" + c.id, "own"); }
+  public void setTarget(String id, String t) { sp.edit().putString("target_" + id, t).apply(); }
+  public String appPkg(Chars.Ch c) { return "muse".equals(target(c)) ? musePkg() : c.app; }
+  public String appName(Chars.Ch c) { return "muse".equals(target(c)) ? "Muse" : c.appName; }
   public String agProv() { return sp.getString("ag_prov", AG_MUSE); }
   public String agRawBase() { return sp.getString("ag_base", ""); }
   public String agRawModel() { return sp.getString("ag_model", ""); }
@@ -114,16 +122,18 @@ public final class Store {
     if (AG_OPENAI.equals(p)) return "https://api.openai.com/v1";
     if (AG_GEMINI.equals(p)) return "https://generativelanguage.googleapis.com/v1beta/openai";
     if (AG_CUSTOM.equals(p)) return "https://api.openai.com/v1";
+    if (AG_MUSE_APP.equals(p)) return "（Muse App 模式不需要）";
     return "https://api.meta.ai/v1";
   }
   public static String agDefModel(String p) {
     if (AG_OPENAI.equals(p) || AG_CUSTOM.equals(p)) return "gpt-4o-mini";
     if (AG_GEMINI.equals(p)) return "gemini-2.5-flash";
+    if (AG_MUSE_APP.equals(p)) return "（不需要）";
     return "muse-ember-1.1";
   }
-  public boolean agVision() { return sp.getBoolean("ag_vision", true); }
+  public boolean agVision() { return !AG_MUSE_APP.equals(agProv()) && sp.getBoolean("ag_vision", true); }
   public String agKey() { String s = sp.getString("agkey_" + agProv(), ""); return s.isEmpty() ? "" : dec(s); }
-  public boolean agHasKey() { return !sp.getString("agkey_" + agProv(), "").isEmpty(); }
+  public boolean agHasKey() { return AG_MUSE_APP.equals(agProv()) || !sp.getString("agkey_" + agProv(), "").isEmpty(); }
   public void saveAgent(String prov, String base, String model, boolean vision, String key) {
     SharedPreferences.Editor e = sp.edit().putString("ag_prov", prov).putString("ag_base", base).putString("ag_model", model).putBoolean("ag_vision", vision);
     if (key != null) e.putString("agkey_" + prov, key.isEmpty() ? "" : enc(key));

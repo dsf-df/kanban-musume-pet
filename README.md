@@ -6,7 +6,7 @@
 
 ## 下载安装
 
-- 下载：[kanbanmusume-pet.apk](https://blog.iorzn.com/downloads/kanbanmusume-pet.apk?v=4)，或到 [Releases](https://github.com/dsf-df/kanban-musume-pet/releases) 下载
+- 下载：[kanbanmusume-pet.apk](https://blog.iorzn.com/downloads/kanbanmusume-pet.apk?v=5)，或到 [Releases](https://github.com/dsf-df/kanban-musume-pet/releases) 下载
 - 安装时允许「安装未知来源应用」
 - 打开 App，按提示授权：悬浮窗（必需）、通知、麦克风（语音可选）、无障碍（免费模式 / 代理模式需要）。Android 13+ 开无障碍提示「受限设置」时，先到 设置 → 应用 → 看板娘 → 右上角 ⋮ →「允许受限制的设置」
 
@@ -24,6 +24,13 @@
 **设置 Muse 大脑**：长按她 → ⚙️ 设置 →「🤖 代理模式大脑」→ 接口类型选「Muse（Meta，默认）」→ 填 API Key（在 [dev.meta.ai](https://dev.meta.ai) 创建）→「💾 保存代理模式设置」→「🔌 测试连接」。默认地址 `https://api.meta.ai/v1`、模型 `muse-ember-1.1`；也支持 OpenAI、Gemini 和任意 OpenAI 兼容中转。
 
 > Key 只加密保存在手机本地，App 不内置任何 Key。代理模式会把屏幕内容发给你选的模型接口，请勿在涉及隐私的界面使用。
+
+## 🆓 看板娘 ↔ Muse App（免 Key，v1.3 新增）
+
+1. 手机装好并登录 Google Play 上的「Muse from Meta」（包名 `com.facebook.aura`），开启看板娘的无障碍服务
+2. 和她聊天：设置 → 选角色 → 聊天方式「免费模式（模拟操作 App）」→「免费模式 / 直接打开 使用的 App」选「Muse App」→「💾 保存这个角色的设置」
+3. 让 Muse 当代理大脑：设置 →「🤖 代理模式大脑」→ 接口类型选「Muse App（免费，模拟操作）」→「💾 保存代理模式设置」。每一步她都会切到 Muse 问下一步再切回来执行，**很慢、实验性**
+4. 识别不了 Muse 的输入框或回复时：设置里点「🐞 调试：打开当前角色的 App，5 秒后导出界面节点」，把「下载」目录里的节点文件发给开发者
 
 ## 🔌 让 Muse 控制手机（MCP，v1.2 新增）
 

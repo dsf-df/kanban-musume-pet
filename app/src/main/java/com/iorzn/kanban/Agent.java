@@ -36,7 +36,7 @@ public final class Agent implements Runnable {
   private final Handler main = new Handler(Looper.getMainLooper());
   private final LinkedBlockingQueue<Object> answers = new LinkedBlockingQueue<>();
   private final List<String> steps = new ArrayList<>();
-  private volatile boolean cancelled = false; private boolean vision;
+  private volatile boolean cancelled = false; private boolean vision, museApp;
 
   public Agent(Store st, Chars.Ch ch, String goal, Ui ui) { this.st = st; this.ch = ch; this.goal = goal; this.ui = ui; vision = st.agVision(); }
 
@@ -63,7 +63,9 @@ public final class Agent implements Runnable {
     try {
       DriveService d = DriveService.instance;
       if (d == null) throw new Exception("代理模式需要先开启无障碍服务「看板娘·免费模式」。");
-      if (!st.agHasKey()) throw new Exception("还没填代理模式大脑的 API Key：长按我 → 设置 →「代理模式大脑」。");
+      museApp = Store.AG_MUSE_APP.equals(st.agProv());
+      if (museApp) { vision = false; if (!Launch.installed(d, st.musePkg())) throw new Exception("没检测到 Muse App（包名 " + st.musePkg() + "）。请先安装并登录，或在 设置 里改「Muse App 包名」。"); }
+      else if (!st.agHasKey()) throw new Exception("还没填代理模式大脑的 API Key：长按我 → 设置 →「代理模式大脑」。");
       int badJson = 0; summary = null;
       for (int i = 1; i <= MAX_STEPS && !cancelled; i++) {
         d = DriveService.instance; if (d == null) throw new Exception("无障碍服务被系统关掉了。");
@@ -71,11 +73,15 @@ public final class Agent implements Runnable {
         DriveService.Screen sc = d.screen();
         String shot = vision && Build.VERSION.SDK_INT >= 30 ? d.screenshotB64(720) : null;
         if (cancelled) break;
-        step("第 " + i + " 步：思考中…", "think");
+        step("第 " + i + " 步：" + (museApp ? "去 Muse App 问下一步（比较慢）…" : "思考中…"), "think");
         JSONObject act;
         try { act = callLlm(sc, shot, i); badJson = 0; }
         catch (org.json.JSONException je) { if (++badJson >= 3) throw new Exception("大脑连续返回了看不懂的内容，先停下来。"); steps.add(i + ". （模型输出不是合法 JSON，已忽略）"); continue; }
         if (cancelled) break;
+        if (museApp) { // we went to the Muse app and came back: refresh element handles if the screen is unchanged
+          d.waitSettle(); DriveService.Screen sc2 = d.screen();
+          if (sc2.sig.equals(sc.sig)) sc = sc2; else if (!sc2.pkg.equals(sc.pkg)) steps.add(i + ". （从 Muse 切回后前台是 " + sc2.pkg + "，不是 " + sc.pkg + "）");
+        }
         String a = act.optString("action", "").trim().toLowerCase(java.util.Locale.ROOT);
         String desc = describe(act, sc), thought = act.optString("thought", "");
         if (a.equals("done")) { summary = act.optString("summary", "搞定啦～"); ok = true; break; }
@@ -150,6 +156,7 @@ public final class Agent implements Runnable {
     if (shot != null) u.append("\n（附截图，已缩小；坐标请用上面的真实屏幕像素）");
     u.append("\n请输出下一步 JSON。");
     String raw;
+    if (museApp) return AgentText.parseAction(askMuseApp(sc, i));
     try { raw = llm(st, system(ch), u.toString(), shot); }
     catch (Exception e) {
       if (shot != null && String.valueOf(e.getMessage()).startsWith("HTTP 4")) { vision = false; raw = llm(st, system(ch), u.toString(), null); }
@@ -159,6 +166,17 @@ public final class Agent implements Runnable {
     int a = s.indexOf('{'), b = s.lastIndexOf('}');
     if (a < 0 || b <= a) throw new org.json.JSONException("no json");
     return new JSONObject(s.substring(a, b + 1));
+  }
+
+  private String askMuseApp(DriveService.Screen sc, int i) throws Exception {
+    DriveService d = DriveService.instance; if (d == null) throw new Exception("无障碍服务被关掉了。");
+    String prompt = AgentText.compactPrompt(goal, i, MAX_STEPS, sc.w, sc.h, sc.pkg, steps, sc.text, 3500);
+    final int si = i;
+    return d.askBlocking(st.musePkg(), prompt, st.freeform(), sc.pkg, new DriveService.Cb() {
+      @Override public void progress(String s) { step("第 " + si + " 步（Muse App）：" + s, "think"); }
+      @Override public void done(String reply) {}
+      @Override public void fail(String msg) {}
+    });
   }
 
   /** One OpenAI-compatible chat completion (Muse / OpenAI / Gemini OpenAI-endpoint / custom). */

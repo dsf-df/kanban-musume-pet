@@ -315,15 +315,16 @@ public class PetService extends Service {
     if (agent != null) { bubbleBox.setVisibility(View.VISIBLE); agentRow.setVisibility(View.VISIBLE); refreshPanel(); if (!agentAsking) Toast.makeText(this, "代理模式进行中，点「⏹ 停止代理」可以随时停下", Toast.LENGTH_SHORT).show(); else openChat(false); return; }
     String m = st.mode(ch);
     if (Store.M_OPEN.equals(m)) {
-      if (!Launch.installed(this, ch.app)) { say("手机上还没装 " + ch.appName + " App 哦～先去应用商店装一个吧。", -1, 4500); return; }
-      say("帮你打开 " + ch.appName + " 啦～", -1, 2500);
-      if (!Launch.openApp(this, ch.app, st.sp().getBoolean("voiceEntry", true))) say("打不开 " + ch.appName + "…", -1, 3000);
+      String ap = st.appPkg(ch), an = st.appName(ch);
+      if (!Launch.installed(this, ap)) { say("手机上还没装 " + an + " App 哦～先去应用商店装一个吧。", -1, 4500); return; }
+      say("帮你打开 " + an + " 啦～", -1, 2500);
+      if (!Launch.openApp(this, ap, st.sp().getBoolean("voiceEntry", true))) say("打不开 " + an + "…", -1, 3000);
       return;
     }
     if (Store.M_API.equals(m) && !st.hasKey(ch)) { say("还没设置 " + ch.name + " 的 API Key～长按我 → 设置，填好就能聊天啦。", -1, 5000); return; }
     if (Store.M_FREE.equals(m)) {
       if (!Store.a11yOn(this) || DriveService.instance == null) { say("免费模式要先开启无障碍服务：长按我 → 设置 → 开启「看板娘·免费模式」。", -1, 5500); return; }
-      if (!Launch.installed(this, ch.app)) { say("手机上还没装 " + ch.appName + " App，免费模式用不了～", -1, 4500); return; }
+      if (!Launch.installed(this, st.appPkg(ch))) { say("手机上还没装 " + st.appName(ch) + " App（或没登录），免费模式用不了～", -1, 4500); return; }
     }
     if (Store.M_NONE.equals(m)) { nextExpression(); return; }
     openChat(st.micOnTap());
@@ -430,7 +431,7 @@ public class PetService extends Service {
       if (!personaSent.contains(c.id)) prompt = "（请扮演「" + c.name + "」——一个可爱的二次元看板娘，用简短口语化的简体中文回答，1~3 句，不要用 Markdown 和列表。）\n" + text;
       final String fp = prompt;
       chatRow.setVisibility(View.GONE); setPanelFocusable(false); refreshPanel();
-      d.ask(c.app, fp, st.freeform(), new DriveService.Cb() {
+      d.ask(st.appPkg(c), fp, st.freeform(), new DriveService.Cb() {
         @Override public void progress(String s) { say("「" + text + "」\n" + s, -1, 0); }
         @Override public void done(String reply) { personaSent.add(c.id); Ai.Reply r = Ai.parse(reply, c); r.face = -1; r.pose = -1; addAssistant(c, r.text); applyReply(c, r); }
         @Override public void fail(String msg) { say("😣 " + msg, -1, 8000); }
@@ -460,7 +461,8 @@ public class PetService extends Service {
   // ---------------- 代理模式（操控手机） ----------------
   private String agentBlocker() {
     if (!Store.a11yOn(this) || DriveService.instance == null) return "代理模式要先开启无障碍服务：长按我 → 设置 → 打开「看板娘·免费模式」。";
-    if (!st.agHasKey()) return "还没设置代理模式大脑的 API Key～长按我 → ⚙️ 设置 →「代理模式大脑」，默认用 Muse（Meta）。";
+    if (Store.AG_MUSE_APP.equals(st.agProv())) { if (!Launch.installed(this, st.musePkg())) return "代理模式选的是「Muse App」，但没检测到 Muse App（" + st.musePkg() + "）。先安装并登录它。"; }
+    else if (!st.agHasKey()) return "还没设置代理模式大脑的 API Key～长按我 → ⚙️ 设置 →「代理模式大脑」，默认用 Muse（Meta）。";
     return null;
   }
   private void setAgentInput(boolean on) {

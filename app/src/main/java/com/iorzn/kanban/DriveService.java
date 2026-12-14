@@ -57,6 +57,26 @@ public class DriveService extends AccessibilityService {
   }
   public boolean isBusy() { return busy; }
 
+  /** 代理模式「Muse App」大脑: synchronous ask on the caller's (agent) thread, then make sure we are back in returnPkg. */
+  public String askBlocking(String pkg, String prompt, boolean small, String returnPkg, Cb cb) throws Exception {
+    if (busy) throw new Exception("免费模式正在处理别的消息，稍后再试。");
+    busy = true;
+    try { return run(pkg, prompt, small, returnPkg, cb); }
+    finally { busy = false; ensureFront(returnPkg, pkg); }
+  }
+  private void ensureFront(String want, String chatPkg) {
+    if (want == null || want.isEmpty() || want.equals(chatPkg)) return;
+    for (int i = 0; i < 2; i++) {
+      sleep(500);
+      AccessibilityNodeInfo a = getRootInActiveWindow();
+      String cur = a == null || a.getPackageName() == null ? "" : a.getPackageName().toString();
+      if (cur.equals(want)) return;
+      if (getPackageManager().getLaunchIntentForPackage(want) != null) main.post(() -> Launch.openPkg(this, want));
+      else performGlobalAction(GLOBAL_ACTION_HOME); // target was the launcher / system UI
+      sleep(1200);
+    }
+  }
+
   public void ask(String pkg, String prompt, boolean small, Cb cb) {
     if (busy) { cb.fail("上一条还在处理中，稍等一下～"); return; }
     busy = true;
@@ -85,7 +105,8 @@ public class DriveService extends AccessibilityService {
 
   private String run(String pkg, String prompt, boolean small, String prev, Cb cb) throws Exception {
     JSONObject s = sel(pkg);
-    long launchWait = cfg.optLong("launchWaitMs", 12000), timeout = cfg.optLong("timeoutMs", 60000), stable = cfg.optLong("stableMs", 1600), poll = cfg.optLong("pollMs", 500);
+    long launchWait = s.optLong("launchWaitMs", cfg.optLong("launchWaitMs", 12000)), timeout = s.optLong("timeoutMs", cfg.optLong("timeoutMs", 60000)),
+        stable = s.optLong("stableMs", cfg.optLong("stableMs", 1600)), poll = cfg.optLong("pollMs", 500);
     progress(cb, "正在打开对应 App…");
     final boolean[] smallUsed = {false};
     main.post(() -> { try { smallUsed[0] = Launch.openForDrive(this, pkg, small); } catch (Exception ignored) {} });
