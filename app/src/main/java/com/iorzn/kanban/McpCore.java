@@ -14,7 +14,7 @@ public final class McpCore {
     /** Returns an MCP CallToolResult ({content:[...], isError}). */
     JSONObject call(String name, JSONObject args) throws Exception;
   }
-  public static final String[] VERSIONS = {"2025-06-18", "2025-03-26", "2024-11-05"};
+  public static final String[] VERSIONS = {"2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"};
   private final Tools tools; private final String name, title, version, instructions;
   public volatile String clientName = ""; public volatile long lastCallAt = 0; public volatile String lastTool = "";
 

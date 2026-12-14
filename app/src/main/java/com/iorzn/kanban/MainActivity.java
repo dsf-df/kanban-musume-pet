@@ -43,7 +43,7 @@ public class MainActivity extends Activity {
     status = Ui.p(this, ""); l.addView(status);
     l.addView(Ui.h2(this, "小米 / 华为 / OPPO / vivo 用户注意"));
     l.addView(Ui.p(this, "国产系统常会在后台杀掉桌宠，或默认不让显示悬浮窗：\n• 小米/红米（MIUI/HyperOS）：设置 → 应用设置 → 看板娘 → 权限 → 打开「显示悬浮窗」「后台弹出界面」；省电策略选「无限制」；最近任务里下拉锁定。\n• 华为/荣耀（HarmonyOS/MagicOS）：设置 → 应用 → 看板娘 → 悬浮窗 打开；应用启动管理 → 关闭自动管理，打开「允许后台活动」。\n• OPPO/一加/realme（ColorOS）：设置 → 应用管理 → 看板娘 → 悬浮窗、耗电管理 → 允许后台运行。\n• vivo/iQOO（OriginOS）：i管家 → 应用管理 → 权限 → 悬浮窗；后台高耗电 → 允许。"));
-    TextView ver = Ui.p(this, "\n版本 1.3.0 · 开源：github.com/dsf-df/kanban-musume-pet"); l.addView(ver);
+    TextView ver = Ui.p(this, "\n版本 1.4.0 · 开源：github.com/dsf-df/kanban-musume-pet"); l.addView(ver);
     setContentView(sv);
     if (getIntent().getBooleanExtra("askMic", false)) askMic();
   }

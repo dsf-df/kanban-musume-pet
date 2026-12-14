@@ -151,6 +151,8 @@ public final class Store {
   public void setMcpEnabled(boolean b) { sp.edit().putBoolean("mcp_on", b).apply(); }
   public int mcpPort() { return sp.getInt("mcp_port", 8765); }
   public void setMcpPort(int p) { sp.edit().putInt("mcp_port", p).apply(); }
+  public boolean mcpTunnel() { return sp.getBoolean("mcp_tunnel", false); }
+  public void setMcpTunnel(boolean b) { sp.edit().putBoolean("mcp_tunnel", b).apply(); }
   public boolean mcpLan() { return sp.getBoolean("mcp_lan", false); }
   public void setMcpLan(boolean b) { sp.edit().putBoolean("mcp_lan", b).apply(); }
   public String mcpToken() {

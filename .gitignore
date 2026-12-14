@@ -11,3 +11,6 @@ keystore.properties
 *.iml
 .DS_Store
 captures/
+
+# cloudflared binaries: fetched by tools/fetch-cloudflared.sh, not committed
+app/src/main/jniLibs/

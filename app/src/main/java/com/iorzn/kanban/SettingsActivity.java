@@ -28,7 +28,7 @@ public class SettingsActivity extends Activity {
   private Store st; private Chars.Ch cur;
   private Spinner spChar, spMode, spProv; private EditText etBase, etModel, etKey; private TextView keyState, modeHelp, a11yState;
   private LinearLayout apiBox; private final List<String> modeIds = new ArrayList<>();
-  private Switch swMcp, swMcpLan; private EditText etMcpPort; private TextView mcpToken, mcpSnippet, mcpStatus; private final Handler tick = new Handler();
+  private Switch swMcp, swMcpLan; private EditText etMcpPort; private TextView mcpToken, mcpSnippet, mcpStatus; private TextView tunStatus; private final Handler tick = new Handler();
   private Spinner spAg; private EditText etAgBase, etAgModel, etAgKey; private Switch swAgVision; private TextView agKeyState; private int agLoaded = -1;
   private static final String[] AG_IDS = {Store.AG_MUSE, Store.AG_MUSE_APP, Store.AG_OPENAI, Store.AG_GEMINI, Store.AG_CUSTOM};
   private static final String[] AG_NAMES = {"Muse（Meta，默认）", "Muse App（免费，模拟操作）", "OpenAI", "Google Gemini", "自定义 OpenAI 兼容（中转站等）"};
@@ -87,6 +87,23 @@ public class SettingsActivity extends Activity {
 
     l.addView(Ui.h2(this, "🔌 MCP 服务（给 Muse 等 AI 用）"));
     l.addView(Ui.p(this, "打开后，看板娘会在手机上开一个 MCP 服务（Streamable HTTP），Muse Code 等支持 MCP 的 AI 连上后就能读屏幕、点按、输入、打开应用来操控手机。敏感操作（付款、发送、删除、安装、输密码等）仍会在气泡里请你确认。需要开启无障碍服务，并保持桌宠运行（确认弹窗显示在她的气泡里）。"));
+    l.addView(Ui.h2(this, "🌐 让 Muse App 远程控制手机（免费隧道）"));
+    l.addView(Ui.p(this, "Muse App 的连接器跑在 Meta 的云端，连不到手机的本机端口。点下面的按钮，看板娘会打开 MCP 服务，并用内置的 Cloudflare 免费临时隧道（不用注册账号）生成一个 https 公网网址。然后：①点「复制 Muse 设置」发给 Muse；②Muse 弹出「添加自定义连接器 / 安全凭据」时，点「复制访问密钥」粘贴进去（不要发在聊天里）。"));
+    l.addView(Ui.btn(this, "🌐 连接 Muse（免费隧道）", v -> {
+      if (!Store.a11yOn(this)) toast("提示：还没开无障碍服务，Muse 连上也操作不了手机");
+      applyMcpFields(); McpService.connectMuse(this); swMcp.setChecked(true); toast("正在连接，一般 5~20 秒拿到网址"); tick.postDelayed(this::refreshMcp, 800);
+    }, true));
+    tunStatus = Ui.p(this, ""); tunStatus.setTextIsSelectable(true); l.addView(tunStatus);
+    l.addView(Ui.btn(this, "📋 复制 Muse 设置", v -> {
+      String u = McpService.tunnelUrl();
+      if (u.isEmpty()) { toast(McpService.tunnelWanted() ? "隧道还在连接，稍等几秒" : "先点「连接 Muse」"); return; }
+      copy("Muse 设置", McpService.museSetup(u));
+    }, false));
+    l.addView(Ui.btn(this, "📋 复制访问密钥", v -> copySecret(st.mcpToken()), false));
+    l.addView(Ui.btn(this, "⛔ 断开隧道", v -> { McpService.disconnectTunnel(this); toast("已断开公网隧道（本机 MCP 服务仍在）"); tick.postDelayed(this::refreshMcp, 600); }, false));
+    l.addView(Ui.p(this, "⚠️ 注意：\n• 网址每次重新连接都会变，变了要把新设置重新发给 Muse（在 Muse 里更新连接器地址）。\n• 任何人拿到「网址 + 访问密钥」就能操控这台手机。密钥只放进 Muse 的安全凭据框；怀疑泄露就点下面「重新生成 Token」。\n• 付款、发送、删除、安装、输密码等敏感操作仍会在桌宠气泡里等你点「确认」。\n• 没有密钥的请求一律拒绝；同一来源连续 8 次密钥错误会被封 15 分钟。\n• 隧道由 Cloudflare 免费提供，无保证，偶尔会断；国内网络可能连不上 Cloudflare。"));
+
+    l.addView(Ui.h2(this, "🔧 MCP 高级设置"));
     swMcp = new Switch(this); swMcp.setText("启用 MCP 服务"); swMcp.setTextSize(15); swMcp.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 8)); l.addView(swMcp);
     l.addView(Ui.p(this, "端口（默认 8765）"));
     etMcpPort = edit(); etMcpPort.setInputType(InputType.TYPE_CLASS_NUMBER); l.addView(etMcpPort);
@@ -224,6 +241,18 @@ public class SettingsActivity extends Activity {
     if (!Store.a11yOn(this)) sb.append("\n⚠️ 无障碍服务未开启，AI 连上后也无法操作手机");
     if (!PetService.running) sb.append("\n⚠️ 桌宠没在运行：敏感操作无法弹出确认，会被自动拒绝");
     mcpStatus.setText(sb.toString());
+    if (tunStatus != null) { String ts = McpService.tunnelStatus(this); tunStatus.setText(ts.isEmpty() ? "⏸ 隧道未连接" : ts); }
+  }
+  /** Copy the access key marked sensitive (hidden from clipboard previews) and clear it after 60 s if still there. */
+  private void copySecret(String text) {
+    android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+    android.content.ClipData cd = android.content.ClipData.newPlainText("访问密钥", text);
+    if (android.os.Build.VERSION.SDK_INT >= 24) { android.os.PersistableBundle pb = new android.os.PersistableBundle(); pb.putBoolean("android.content.extra.IS_SENSITIVE", true); cd.getDescription().setExtras(pb); }
+    cm.setPrimaryClip(cd);
+    toast("已复制访问密钥（60 秒后自动清除）。只粘贴到 Muse 的安全凭据框，不要发在聊天里");
+    tick.postDelayed(() -> {
+      try { android.content.ClipData c = cm.getPrimaryClip(); if (c != null && c.getItemCount() > 0 && text.contentEquals(c.getItemAt(0).coerceToText(this))) { if (android.os.Build.VERSION.SDK_INT >= 28) cm.clearPrimaryClip(); else cm.setPrimaryClip(android.content.ClipData.newPlainText("", "")); } } catch (Exception ignored) {}
+    }, 60000);
   }
   private void copy(String label, String text) {
     android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);

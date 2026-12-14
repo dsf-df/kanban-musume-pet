@@ -9,8 +9,8 @@ android {
     applicationId 'com.iorzn.kanban'
     minSdk 24
     targetSdk 34
-    versionCode 4
-    versionName '1.3.0'
+    versionCode 5
+    versionName '1.4.0'
   }
   signingConfigs {
     release {
@@ -30,6 +30,8 @@ android {
       if (ksf.exists()) signingConfig signingConfigs.release
     }
   }
+  // cloudflared ships as lib/<abi>/libcloudflared.so; extract it on install so it can be exec'd from nativeLibraryDir
+  packagingOptions { jniLibs { useLegacyPackaging true } }
   compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
   lint { abortOnError false; checkReleaseBuilds false }
 }

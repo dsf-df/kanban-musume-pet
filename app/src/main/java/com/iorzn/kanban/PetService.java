@@ -345,6 +345,8 @@ public class PetService extends Service {
     menuBox.removeAllViews(); closeChatSilently();
     addRow(btn("💬 聊天", v -> { menuBox.setVisibility(View.GONE); onTapChat(); }), btn("👗 换角色", v -> charMenu()));
     addRow(btn(agent != null ? "⏹ 停止代理模式" : "🤖 代理模式（操控手机）", v -> { menuBox.setVisibility(View.GONE); refreshPanel(); if (agent != null) stopAgent(); else startAgentInput(); }));
+    if (McpService.tunnelWanted()) addRow(btn("📋 复制 Muse 设置", v -> { menuBox.setVisibility(View.GONE); refreshPanel(); copyMuseSetup(); }), btn("⛔ 断开隧道", v -> { menuBox.setVisibility(View.GONE); refreshPanel(); McpService.disconnectTunnel(this); say("🌐 已断开 Muse 隧道，公网再也连不到这台手机了。", faceFor("sad"), 4000); }));
+    else addRow(btn("🌐 连接 Muse（免费隧道）", v -> { menuBox.setVisibility(View.GONE); refreshPanel(); connectMuse(); }));
     addRow(btn("📏 大小", v -> sizeMenu()), btn("🔄 转一圈", v -> { menuBox.setVisibility(View.GONE); refreshPanel(); spin(); }));
     addRow(btn("⚙️ 设置", v -> { menuBox.setVisibility(View.GONE); refreshPanel(); startActivity(new Intent(this, SettingsActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }),
         btn("🙈 隐藏", v -> stopSelf()));
@@ -590,9 +592,29 @@ public class PetService extends Service {
     remoteActive = false; agentRow.setVisibility(View.GONE); refreshPanel();
     h.removeCallbacks(hideBubble); h.postDelayed(hideBubble, 2500);
   }
+  private void connectMuse() {
+    if (!Store.a11yOn(this) || DriveService.instance == null) { say("先开无障碍服务：长按我 → 设置 → 打开「看板娘·免费模式」，Muse 才能操作手机。", faceFor("sad"), 5500); return; }
+    if (!CfTunnel.available(this)) { say("这个版本的安装包里没有适合本机 CPU 的隧道程序 😢", faceFor("sad"), 5000); return; }
+    McpService.connectMuse(this);
+    say("🌐 正在开免费隧道，一般 5~20 秒…连上后我会告诉你。", faceFor("think"), 0);
+    final long t0 = System.currentTimeMillis();
+    h.postDelayed(new Runnable() { @Override public void run() {
+      if (!McpService.tunnelWanted()) return;
+      if (!McpService.tunnelUrl().isEmpty()) { copyMuseSetup(); return; }
+      if (System.currentTimeMillis() - t0 > 90000) { String s = McpService.tunnelStatus(PetService.this); say("隧道还没连上…\n" + s + "\n可以去 设置 → MCP 服务 看详情。", faceFor("sad"), 8000); return; }
+      h.postDelayed(this, 1500);
+    } }, 1500);
+  }
+  private void copyMuseSetup() {
+    String u = McpService.tunnelUrl();
+    if (u.isEmpty()) { say(McpService.tunnelWanted() ? "隧道还在连接，稍等几秒再点～" : "先长按我 →「🌐 连接 Muse」。", -1, 4000); return; }
+    android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+    cm.setPrimaryClip(android.content.ClipData.newPlainText("Muse 设置", McpService.museSetup(u)));
+    say("📋 已复制 Muse 设置！打开 Muse App 粘贴发送。Muse 要访问密钥时，去 设置 → MCP 服务 点「复制访问密钥」，粘进它的安全凭据框（别发在聊天里）。\n网址：" + u, faceFor("happy"), 12000);
+  }
   private void disconnectMcp() {
     ConfirmCb pc = pendingRemote; pendingRemote = null; if (pc != null) pc.done(false);
-    st.setMcpEnabled(false); McpService.stop(this);
+    st.setMcpEnabled(false); st.setMcpTunnel(false); McpService.stop(this);
     remoteActive = false; h.removeCallbacks(remoteIdle);
     agYes.setVisibility(View.GONE); agNo.setVisibility(View.GONE); agentRow.setVisibility(View.GONE);
     say("🔌 已断开 MCP 远程控制。要重新开，去 设置 → MCP 服务。", faceFor("sad"), 5000);
