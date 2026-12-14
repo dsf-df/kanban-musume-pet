@@ -65,6 +65,7 @@ import java.util.concurrent.Executors;
 public class PetService extends Service {
   public static final String ACTION_STOP = "com.iorzn.kanban.STOP", ACTION_REFRESH = "com.iorzn.kanban.REFRESH";
   public static volatile boolean running = false;
+  public static volatile PetService instance;
   private static final String CH_ID = "pet";
 
   private WindowManager wm; private Store st; private final Handler h = new Handler(Looper.getMainLooper());
@@ -75,6 +76,9 @@ public class PetService extends Service {
   private EditText input; private Button mic, agentToggle;
   private LinearLayout agentRow; private Button agYes, agNo, agStop;
   private volatile Agent agent; private boolean agentInput = false, agentAsking = false;
+  interface ConfirmCb { void done(boolean ok); }
+  private ConfirmCb pendingRemote; private boolean remoteActive = false;
+  private final Runnable remoteIdle = this::remoteIdleNow;
   private Chars.Ch ch; private int body = 0, face = 0; private boolean onRight = true, turning = false;
   private final LruCache<String, Bitmap> cache = new LruCache<>(12);
   private final Map<String, List<Ai.Msg>> history = new HashMap<>(); private final Set<String> personaSent = new HashSet<>();
@@ -94,7 +98,7 @@ public class PetService extends Service {
     st = new Store(this); wm = (WindowManager) getSystemService(WINDOW_SERVICE); ch = Chars.get(st.charId());
     goForeground();
     buildPet(); buildPanel();
-    DriveService.overlayHook = this::overlayModeSync;
+    DriveService.overlayHook = this::overlayModeSync; instance = this;
     tts = new TextToSpeech(this, s -> { if (s == TextToSpeech.SUCCESS) { int r = tts.setLanguage(Locale.SIMPLIFIED_CHINESE); ttsReady = r >= 0; } });
     h.postDelayed(() -> greet(), 600);
     schedulePose();
@@ -108,7 +112,8 @@ public class PetService extends Service {
 
   @Override public void onDestroy() {
     running = false; h.removeCallbacksAndMessages(null);
-    if (agent != null) agent.cancel(); agent = null; DriveService.overlayHook = null;
+    if (agent != null) agent.cancel(); agent = null; DriveService.overlayHook = null; instance = null;
+    ConfirmCb pc = pendingRemote; pendingRemote = null; if (pc != null) pc.done(false);
     try { if (petRoot != null) wm.removeView(petRoot); } catch (Exception ignored) {}
     try { if (panelAdded) wm.removeView(panel); } catch (Exception ignored) {}
     if (sr != null) sr.destroy(); if (tts != null) tts.shutdown(); if (recording) stopRecording(false);
@@ -250,7 +255,7 @@ public class PetService extends Service {
     chatRow.setVisibility(View.GONE); panel.addView(chatRow);
 
     agentRow = new LinearLayout(this); agentRow.setOrientation(LinearLayout.HORIZONTAL); agentRow.setPadding(0, dp(8), 0, 0);
-    agYes = btn("✅ 确认", v -> answerConfirm(true)); agNo = btn("❌ 取消", v -> answerConfirm(false)); agStop = btn("⏹ 停止代理", v -> stopAgent());
+    agYes = btn("✅ 确认", v -> answerConfirm(true)); agNo = btn("❌ 取消", v -> answerConfirm(false)); agStop = btn("⏹ 停止代理", v -> { if (agent != null) stopAgent(); else if (remoteActive || McpService.running) disconnectMcp(); else endAgent(); });
     for (Button b0 : new Button[]{agYes, agNo, agStop}) { LinearLayout.LayoutParams lp0 = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1); lp0.setMargins(dp(3), 0, dp(3), 0); agentRow.addView(b0, lp0); }
     agentRow.setVisibility(View.GONE); panel.addView(agentRow);
 
@@ -295,7 +300,7 @@ public class PetService extends Service {
     h.removeCallbacks(faceTick); h.postDelayed(faceTick, 6000);
   }
   private void hideBubbleNow() {
-    if (chatRow.getVisibility() == View.VISIBLE || listening || recording || agent != null) return;
+    if (chatRow.getVisibility() == View.VISIBLE || listening || recording || agent != null || pendingRemote != null) return;
     bubbleBox.setVisibility(View.GONE); refreshPanel();
   }
 
@@ -477,6 +482,7 @@ public class PetService extends Service {
     DriveService d = DriveService.instance;
     if (d != null && d.isBusy()) { say("免费模式还在处理上一条，稍等一下～", -1, 4000); return; }
     setAgentInput(false); closeChatSilently();
+    agStop.setText("⏹ 停止代理");
     agYes.setVisibility(View.GONE); agNo.setVisibility(View.GONE); agStop.setVisibility(View.VISIBLE); agentRow.setVisibility(View.VISIBLE);
     say("🤖 好的，开始：「" + goal + "」", faceFor("happy"), 0);
     final Agent a = new Agent(st, ch, goal, new Agent.Ui() {
@@ -498,6 +504,8 @@ public class PetService extends Service {
   }
   private void answerConfirm(boolean ok) {
     agYes.setVisibility(View.GONE); agNo.setVisibility(View.GONE); refreshPanel();
+    ConfirmCb pc = pendingRemote;
+    if (pc != null) { pendingRemote = null; say(ok ? "好，允许这一步～" : "好，拒绝了这一步。", -1, 0); pc.done(ok); return; }
     Agent a = agent; if (a != null) { say(ok ? "好，继续～" : "好，这步不做了。", -1, 0); a.confirm(ok); }
   }
   private void stopAgent() {
@@ -532,6 +540,60 @@ public class PetService extends Service {
     if (panelAdded) try {
       panelLp.flags = mode >= 1 ? panelLp.flags | nt : panelLp.flags & ~nt; panel.setVisibility(mode == 2 ? View.INVISIBLE : View.VISIBLE); wm.updateViewLayout(panel, panelLp);
     } catch (Exception ignored) {}
+  }
+
+  // ---------------- MCP 远程控制（给 Muse 等 AI 用） ----------------
+  public boolean agentRunning() { return agent != null; }
+  /** Called from an MCP worker thread; blocks until the user taps 确认/取消 or the timeout passes. */
+  public boolean remoteConfirm(String q, long timeoutMs) {
+    final java.util.concurrent.CountDownLatch l = new java.util.concurrent.CountDownLatch(1);
+    final boolean[] res = {false};
+    h.post(() -> {
+      ConfirmCb old = pendingRemote; if (old != null) old.done(false);
+      pendingRemote = ok -> { res[0] = ok; l.countDown(); };
+      remoteActive = true; h.removeCallbacks(remoteIdle);
+      say(q, faceFor("ask"), 0);
+      agStop.setText("⏹ 断开 MCP"); agYes.setVisibility(View.VISIBLE); agNo.setVisibility(View.VISIBLE); agStop.setVisibility(View.VISIBLE);
+      agentRow.setVisibility(View.VISIBLE); refreshPanel();
+      if (st.tts() && ttsReady) tts.speak("有一步需要你确认", TextToSpeech.QUEUE_FLUSH, null, "rc");
+    });
+    boolean got = false;
+    try { got = l.await(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS); } catch (InterruptedException ignored) {}
+    if (!got) h.post(() -> { if (pendingRemote != null) { pendingRemote = null; agYes.setVisibility(View.GONE); agNo.setVisibility(View.GONE); say("⌛ 超时没确认，已拒绝那一步。", faceFor("sad"), 0); refreshPanel(); } });
+    if (got) h.post(() -> h.postDelayed(remoteIdle, 20000));
+    return got && res[0];
+  }
+  public void remoteSay(String text, String expr) {
+    h.post(() -> {
+      String mood = expr == null ? "" : expr.toLowerCase(Locale.ROOT);
+      int f = mood.isEmpty() ? -1 : faceFor(mood);
+      if (!mood.isEmpty()) for (int i = 0; i < ch.faceNames.length && i < ch.faces; i++) if (ch.faceNames[i].equals(expr)) f = i;
+      say(text, f, remoteActive ? 0 : Math.max(6000, text.length() * 260L));
+    });
+  }
+  /** Show that an AI is remote-controlling the phone, with a 断开 button. Auto-hides 20 s after the last call. */
+  public void remoteActivity(String client, String what) {
+    h.post(() -> {
+      if (agent != null) return;
+      remoteActive = true; h.removeCallbacks(remoteIdle);
+      say("🔌 " + client + " 正在操控手机\n" + what, faceFor("think"), 0);
+      agStop.setText("⏹ 断开 MCP"); agStop.setVisibility(View.VISIBLE);
+      if (pendingRemote == null) { agYes.setVisibility(View.GONE); agNo.setVisibility(View.GONE); }
+      agentRow.setVisibility(View.VISIBLE); refreshPanel();
+      h.postDelayed(remoteIdle, 20000);
+    });
+  }
+  private void remoteIdleNow() {
+    if (pendingRemote != null || agent != null) return;
+    remoteActive = false; agentRow.setVisibility(View.GONE); refreshPanel();
+    h.removeCallbacks(hideBubble); h.postDelayed(hideBubble, 2500);
+  }
+  private void disconnectMcp() {
+    ConfirmCb pc = pendingRemote; pendingRemote = null; if (pc != null) pc.done(false);
+    st.setMcpEnabled(false); McpService.stop(this);
+    remoteActive = false; h.removeCallbacks(remoteIdle);
+    agYes.setVisibility(View.GONE); agNo.setVisibility(View.GONE); agentRow.setVisibility(View.GONE);
+    say("🔌 已断开 MCP 远程控制。要重新开，去 设置 → MCP 服务。", faceFor("sad"), 5000);
   }
 
   // ---------------- voice ----------------

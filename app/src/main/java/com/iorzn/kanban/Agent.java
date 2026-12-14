@@ -182,7 +182,8 @@ public final class Agent implements Runnable {
   public static String ping(Store st) throws Exception { return llm(st, "你是连通性测试。", "只回复两个字：好的", null); }
 
   // ---------------- safety ----------------
-  private boolean leaksKey(String text) {
+  private boolean leaksKey(String text) { return leaksKey(st, text); }
+  static boolean leaksKey(Store st, String text) {
     if (text == null || text.isEmpty()) return false;
     for (String k : st.allKeys()) {
       if (k.length() < 8) continue;
@@ -190,7 +191,7 @@ public final class Agent implements Runnable {
     }
     return false;
   }
-  private String risk(String a, JSONObject act, DriveService.Screen sc) {
+  static String risk(String a, JSONObject act, DriveService.Screen sc) {
     boolean flagged = act.optBoolean("risky", false);
     String label = "";
     AccessibilityNodeInfo n = null;
@@ -252,7 +253,7 @@ public final class Agent implements Runnable {
     return sc.nodes.get(id);
   }
   static String clip(String s, int n) { if (s == null) return ""; s = s.replace('\n', ' '); return s.length() > n ? s.substring(0, n) + "…" : s; }
-  private static String describe(JSONObject act, DriveService.Screen sc) {
+  static String describe(JSONObject act, DriveService.Screen sc) {
     String a = act.optString("action", "");
     int id = act.optInt("id", -1);
     String label = id >= 0 && id < sc.labels.size() ? sc.labels.get(id) : "";

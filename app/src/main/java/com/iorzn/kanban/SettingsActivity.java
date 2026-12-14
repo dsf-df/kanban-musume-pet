@@ -28,6 +28,7 @@ public class SettingsActivity extends Activity {
   private Store st; private Chars.Ch cur;
   private Spinner spChar, spMode, spProv; private EditText etBase, etModel, etKey; private TextView keyState, modeHelp, a11yState;
   private LinearLayout apiBox; private final List<String> modeIds = new ArrayList<>();
+  private Switch swMcp, swMcpLan; private EditText etMcpPort; private TextView mcpToken, mcpSnippet, mcpStatus; private final Handler tick = new Handler();
   private Spinner spAg; private EditText etAgBase, etAgModel, etAgKey; private Switch swAgVision; private TextView agKeyState; private int agLoaded = -1;
   private static final String[] AG_IDS = {Store.AG_MUSE, Store.AG_OPENAI, Store.AG_GEMINI, Store.AG_CUSTOM};
   private static final String[] AG_NAMES = {"Muse（Meta，默认）", "OpenAI", "Google Gemini", "自定义 OpenAI 兼容（中转站等）"};
@@ -79,6 +80,21 @@ public class SettingsActivity extends Activity {
     l.addView(Ui.btn(this, "🔌 测试连接", v -> testAgent(), false));
     l.addView(Ui.btn(this, "清除当前接口类型的 Key", v -> { st.saveAgent(AG_IDS[spAg.getSelectedItemPosition()], etAgBase.getText().toString().trim(), etAgModel.getText().toString().trim(), swAgVision.isChecked(), ""); loadAgent(); toast("已清除"); }, false));
 
+    l.addView(Ui.h2(this, "🔌 MCP 服务（给 Muse 等 AI 用）"));
+    l.addView(Ui.p(this, "打开后，看板娘会在手机上开一个 MCP 服务（Streamable HTTP），Muse Code 等支持 MCP 的 AI 连上后就能读屏幕、点按、输入、打开应用来操控手机。敏感操作（付款、发送、删除、安装、输密码等）仍会在气泡里请你确认。需要开启无障碍服务，并保持桌宠运行（确认弹窗显示在她的气泡里）。"));
+    swMcp = new Switch(this); swMcp.setText("启用 MCP 服务"); swMcp.setTextSize(15); swMcp.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 8)); l.addView(swMcp);
+    l.addView(Ui.p(this, "端口（默认 8765）"));
+    etMcpPort = edit(); etMcpPort.setInputType(InputType.TYPE_CLASS_NUMBER); l.addView(etMcpPort);
+    swMcpLan = new Switch(this); swMcpLan.setText("允许局域网访问（监听 0.0.0.0；仅在可信网络打开）"); swMcpLan.setTextSize(14); swMcpLan.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 8)); l.addView(swMcpLan);
+    l.addView(Ui.p(this, "访问令牌 Token（客户端请求头 Authorization: Bearer <Token>；不要泄露）"));
+    mcpToken = Ui.p(this, ""); mcpToken.setTextIsSelectable(true); l.addView(mcpToken);
+    l.addView(Ui.btn(this, "📋 复制 Token", v -> copy("Token", st.mcpToken()), false));
+    l.addView(Ui.btn(this, "🔄 重新生成 Token", v -> { st.regenMcpToken(); restartMcp(); refreshMcp(); toast("已生成新 Token，旧的立即失效"); }, false));
+    l.addView(Ui.p(this, "Muse Code 配置（写入 ~/.config/muse/settings.json）："));
+    mcpSnippet = Ui.p(this, ""); mcpSnippet.setTypeface(android.graphics.Typeface.MONOSPACE); mcpSnippet.setTextSize(12); mcpSnippet.setTextIsSelectable(true); l.addView(mcpSnippet);
+    l.addView(Ui.btn(this, "📋 复制 settings.json 配置", v -> copy("settings.json", snippet()), false));
+    mcpStatus = Ui.p(this, ""); l.addView(mcpStatus);
+
     l.addView(Ui.h2(this, "通用"));
     l.addView(sw("语音朗读她的回复（系统 TTS）", "tts", true));
     l.addView(sw("单击她时立刻开始听我说话（关掉则只弹出输入框）", "micOnTap", true));
@@ -116,8 +132,14 @@ public class SettingsActivity extends Activity {
       @Override public void onNothingSelected(AdapterView<?> a) {}
     });
     cur = Chars.get(st.charId()); spChar.setSelection(Chars.index(cur.id)); load(); loadAgent();
+    swMcp.setChecked(st.mcpEnabled() && McpService.running); swMcpLan.setChecked(st.mcpLan()); etMcpPort.setText(String.valueOf(st.mcpPort()));
+    swMcp.setOnCheckedChangeListener((b0, on) -> { applyMcpFields(); st.setMcpEnabled(on); if (on) McpService.start(this); else McpService.stop(this); tick.postDelayed(this::refreshMcp, 600); });
+    swMcpLan.setOnCheckedChangeListener((b0, on) -> { st.setMcpLan(on); restartMcp(); refreshMcp(); });
+    refreshMcp();
   }
-  @Override protected void onResume() { super.onResume(); if (a11yState != null) a11yState.setText(Store.a11yOn(this) ? "✅ 无障碍服务已开启" : "⚠️ 无障碍服务未开启（免费模式、代理模式不可用）"); }
+  private final Runnable mcpTick = new Runnable() { @Override public void run() { refreshMcp(); tick.postDelayed(this, 2000); } };
+  @Override protected void onPause() { super.onPause(); tick.removeCallbacks(mcpTick); if (etMcpPort != null && applyMcpFields()) restartMcp(); }
+  @Override protected void onResume() { super.onResume(); tick.removeCallbacks(mcpTick); tick.post(mcpTick); if (a11yState != null) a11yState.setText(Store.a11yOn(this) ? "✅ 无障碍服务已开启" : "⚠️ 无障碍服务未开启（免费模式、代理模式不可用）"); }
 
   private ArrayAdapter<String> adapter(List<String> items) { ArrayAdapter<String> a = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, items); a.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item); return a; }
   private EditText edit() { EditText e = new EditText(this); e.setSingleLine(true); e.setTextSize(14); return e; }
@@ -159,6 +181,34 @@ public class SettingsActivity extends Activity {
     String k = etKey.getText().toString().trim();
     st.saveApi(cur.id, PROV_IDS[spProv.getSelectedItemPosition()], etBase.getText().toString().trim(), etModel.getText().toString().trim(), k.isEmpty() ? null : k);
     load(); toast("已保存 " + cur.name + " 的设置");
+  }
+  private boolean applyMcpFields() {
+    int p; try { p = Integer.parseInt(etMcpPort.getText().toString().trim()); } catch (Exception e) { p = 8765; }
+    if (p < 1024 || p > 65535) { p = 8765; etMcpPort.setText("8765"); toast("端口要在 1024~65535 之间，已改回 8765"); }
+    boolean changed = p != st.mcpPort(); st.setMcpPort(p); return changed;
+  }
+  private void restartMcp() { if (st.mcpEnabled()) { McpService.stop(this); tick.postDelayed(() -> McpService.start(this), 400); tick.postDelayed(this::refreshMcp, 1200); } }
+  private String snippet() {
+    return "{\n  \"schema_version\": 1,\n  \"mcpServers\": {\n    \"kanban-phone\": {\n      \"type\": \"streamable-http\",\n      \"url\": \"http://127.0.0.1:" + st.mcpPort() + "/mcp\",\n      \"headers\": { \"Authorization\": \"Bearer " + st.mcpToken() + "\" }\n    }\n  }\n}";
+  }
+  private void refreshMcp() {
+    if (mcpStatus == null) return;
+    String t = st.mcpToken();
+    mcpToken.setText(t.substring(0, Math.min(10, t.length())) + "…（点「复制 Token」获取完整内容）");
+    mcpSnippet.setText(snippet().replace(t, t.substring(0, Math.min(10, t.length())) + "…"));
+    StringBuilder sb = new StringBuilder();
+    if (McpService.running) {
+      sb.append("✅ 运行中：http://127.0.0.1:").append(st.mcpPort()).append("/mcp");
+      if (st.mcpLan()) { String ip = McpService.lanIp(); sb.append("\n局域网：http://").append(ip == null ? "<手机IP>" : ip).append(':').append(st.mcpPort()).append("/mcp"); }
+      McpService m = McpService.instance; if (m != null) sb.append('\n').append(m.status());
+    } else sb.append(McpService.error.isEmpty() ? "⏸ 未运行" : "⚠️ " + McpService.error);
+    if (!Store.a11yOn(this)) sb.append("\n⚠️ 无障碍服务未开启，AI 连上后也无法操作手机");
+    if (!PetService.running) sb.append("\n⚠️ 桌宠没在运行：敏感操作无法弹出确认，会被自动拒绝");
+    mcpStatus.setText(sb.toString());
+  }
+  private void copy(String label, String text) {
+    android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+    cm.setPrimaryClip(android.content.ClipData.newPlainText(label, text)); toast("已复制 " + label);
   }
   private void loadAgent() {
     String p = st.agProv(); int idx = 0; for (int i = 0; i < AG_IDS.length; i++) if (AG_IDS[i].equals(p)) idx = i;

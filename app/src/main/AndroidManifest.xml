@@ -27,6 +27,9 @@
     <service android:name=".PetService" android:exported="false" android:foregroundServiceType="specialUse|microphone">
       <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Floating desktop pet overlay shown above other apps"/>
     </service>
+    <service android:name=".McpService" android:exported="false" android:foregroundServiceType="specialUse">
+      <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Local MCP server on 127.0.0.1 that lets the user's own AI assistant control the phone via the accessibility service"/>
+    </service>
     <service android:name=".DriveService" android:exported="false" android:label="看板娘·免费模式（模拟操作）"
         android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
       <intent-filter><action android:name="android.accessibilityservice.AccessibilityService"/></intent-filter>

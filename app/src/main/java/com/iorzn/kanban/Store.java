@@ -135,4 +135,22 @@ public final class Store {
     for (String k : sp.getAll().keySet()) if (k.startsWith("key_") || k.startsWith("agkey_")) { String v = sp.getString(k, ""); if (!v.isEmpty()) { String d = dec(v); if (!d.isEmpty()) l.add(d); } }
     return l;
   }
+
+  // ---- MCP 服务 ----
+  public boolean mcpEnabled() { return sp.getBoolean("mcp_on", false); }
+  public void setMcpEnabled(boolean b) { sp.edit().putBoolean("mcp_on", b).apply(); }
+  public int mcpPort() { return sp.getInt("mcp_port", 8765); }
+  public void setMcpPort(int p) { sp.edit().putInt("mcp_port", p).apply(); }
+  public boolean mcpLan() { return sp.getBoolean("mcp_lan", false); }
+  public void setMcpLan(boolean b) { sp.edit().putBoolean("mcp_lan", b).apply(); }
+  public String mcpToken() {
+    String s = sp.getString("mcp_token", ""); String t = s.isEmpty() ? "" : dec(s);
+    if (t.isEmpty()) t = regenMcpToken();
+    return t;
+  }
+  public String regenMcpToken() {
+    byte[] b = new byte[24]; new java.security.SecureRandom().nextBytes(b);
+    StringBuilder sb = new StringBuilder("kb_"); for (byte x : b) sb.append(String.format(java.util.Locale.US, "%02x", x & 0xff));
+    String t = sb.toString(); sp.edit().putString("mcp_token", enc(t)).apply(); return t;
+  }
 }
