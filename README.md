@@ -74,6 +74,6 @@ Muse App 的连接器跑在 Meta 云端，连不到手机本机端口，所以�
 
 小米 / 华为 / OPPO / vivo 等系统容易杀后台：给看板娘开「后台弹出界面」、省电策略选「无限制」。
 
-开源协议：代码 MIT。纯 Java、无第三方 Java 依赖。编译前先运行 `sh tools/fetch-cloudflared.sh` 下载隧道程序，再 `./gradlew assembleDebug`。
+协议：代码采用 [PolyForm Noncommercial 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0)，**禁止商用**，个人学习、修改、非商业分享随意；角色立绘版权归 blog.iorzn.com 所有，不在授权范围内。纯 Java、无第三方 Java 依赖。编译前先运行 `sh tools/fetch-cloudflared.sh` 下载隧道程序，再 `./gradlew assembleDebug`。
 
 第三方：安装包内置 [cloudflared](https://github.com/cloudflare/cloudflared)（Copyright Cloudflare, Inc.，[Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0)，许可证全文见 `app/src/main/assets/cloudflared-LICENSE.txt`），使用 [Termux](https://github.com/termux/termux-packages/tree/master/packages/cloudflared) 为 Android 编译的未修改版本 2026.12.0。临时隧道受 Cloudflare 服务条款约束，无可用性保证。
