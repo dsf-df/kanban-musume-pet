@@ -22,7 +22,7 @@ public final class McpHttp {
   private static final int MAX_HEADER = 32 * 1024, MAX_BODY = 4 * 1024 * 1024;
   private final String host; private final int port; private final String token; private final McpCore core; private final boolean lan;
   private ServerSocket ss; private ExecutorService pool; private volatile boolean running;
-  public volatile String lastRemote = "";
+  public volatile String lastRemote = ""; public volatile long lastRequestAt = 0;
   /** True while the public Cloudflare tunnel is on: requests then arrive from cloudflared on 127.0.0.1 with any Origin. */
   public volatile boolean publicMode = false;
   // Abuse limits, per client (the tunnel's Cf-Connecting-Ip when the socket is loopback, else the socket address).
@@ -72,7 +72,7 @@ public final class McpHttp {
         fail(client); rejected++;
         send(out, 401, "application/json", "{\"error\":\"unauthorized\"}", "WWW-Authenticate: Bearer realm=\"kanban-mcp\"\r\n"); return;
       }
-      lastRemote = client;
+      lastRemote = client; lastRequestAt = System.currentTimeMillis();
       String origin = h.get("origin");
       if (origin != null && !lan && !publicMode && !origin.matches("(?i)^(https?://)?(localhost|127\\.0\\.0\\.1|\\[::1\\])(:\\d+)?/?$") && !origin.equals("null")) {
         send(out, 403, "application/json", "{\"error\":\"origin not allowed\"}", null); return; // DNS-rebinding protection (local mode)

@@ -28,7 +28,7 @@ public class SettingsActivity extends Activity {
   private Store st; private Chars.Ch cur;
   private Spinner spChar, spMode, spProv; private EditText etBase, etModel, etKey; private TextView keyState, modeHelp, a11yState;
   private LinearLayout apiBox; private final List<String> modeIds = new ArrayList<>();
-  private Switch swMcp, swMcpLan; private EditText etMcpPort; private TextView mcpToken, mcpSnippet, mcpStatus; private TextView tunStatus; private final Handler tick = new Handler();
+  private Switch swMcp, swMcpLan; private EditText etMcpPort; private TextView mcpToken, mcpSnippet, mcpStatus; private TextView tunStatus; private Switch swRemote; private TextView remoteState; private LinearLayout remoteBox; private boolean remoteSyncing; private final Handler tick = new Handler();
   private Spinner spAg; private EditText etAgBase, etAgModel, etAgKey; private Switch swAgVision; private TextView agKeyState; private int agLoaded = -1;
   private static final String[] AG_IDS = {Store.AG_MUSE, Store.AG_MUSE_APP, Store.AG_OPENAI, Store.AG_GEMINI, Store.AG_CUSTOM};
   private static final String[] AG_NAMES = {"Muse（Meta，默认）", "Muse App（免费，模拟操作）", "OpenAI", "Google Gemini", "自定义 OpenAI 兼容（中转站等）"};
@@ -69,7 +69,7 @@ public class SettingsActivity extends Activity {
     l.addView(Ui.btn(this, "💾 保存这个角色的设置", v -> save(), true));
 
     l.addView(Ui.h2(this, "🤖 代理模式大脑"));
-    l.addView(Ui.p(this, "代理模式（操控手机）：长按她 →「🤖 代理模式（操控手机）」，或在聊天框点 🤖 / 以「/代理」开头，说出要做的事，比如「打开设置把亮度调低」。她会读屏幕、让大模型决定下一步、再用无障碍去点按/输入/滑动，最多 25 步，气泡里随时可以「⏹ 停止代理」。付款、转账、发送消息、删除、安装卸载、输入密码等操作会先停下来请你确认。需要开启下方的无障碍服务。"));
+    l.addView(Ui.p(this, "代理模式（帮你操作）：长按她 →「🤖 代理模式（帮你操作）」，或在聊天框点 🤖 / 以「/代理」开头，说出要做的事，比如「打开设置把亮度调低」。她会读屏幕、让大模型决定下一步、再用无障碍去点按/输入/滑动，最多 25 步，气泡里随时可以「⏹ 停止代理」。付款、转账、发送消息、删除、安装卸载、输入密码等操作会先停下来请你确认。需要开启下方的无障碍服务。"));
     l.addView(Ui.p(this, "接口类型"));
     spAg = new Spinner(this); spAg.setAdapter(adapter(java.util.Arrays.asList(AG_NAMES))); l.addView(spAg);
     l.addView(Ui.p(this, "接口地址（留空用默认，OpenAI 兼容的 /v1 地址）"));
@@ -86,36 +86,44 @@ public class SettingsActivity extends Activity {
     l.addView(Ui.btn(this, "清除当前接口类型的 Key", v -> { st.saveAgent(AG_IDS[spAg.getSelectedItemPosition()], etAgBase.getText().toString().trim(), etAgModel.getText().toString().trim(), swAgVision.isChecked(), ""); loadAgent(); toast("已清除"); }, false));
 
     l.addView(Ui.h2(this, "🔌 MCP 服务（给 Muse 等 AI 用）"));
-    l.addView(Ui.p(this, "打开后，看板娘会在手机上开一个 MCP 服务（Streamable HTTP），Muse Code 等支持 MCP 的 AI 连上后就能读屏幕、点按、输入、打开应用来操控手机。敏感操作（付款、发送、删除、安装、输密码等）仍会在气泡里请你确认。需要开启无障碍服务，并保持桌宠运行（确认弹窗显示在她的气泡里）。"));
-    l.addView(Ui.h2(this, "🌐 让 Muse App 远程控制手机（免费隧道）"));
-    l.addView(Ui.p(this, "Muse App 的连接器跑在 Meta 的云端，连不到手机的本机端口。点下面的按钮，看板娘会打开 MCP 服务，并用内置的 Cloudflare 免费临时隧道（不用注册账号）生成一个 https 公网网址。然后：①点「复制 Muse 设置」发给 Muse；②Muse 弹出「添加自定义连接器 / 安全凭据」时，点「复制访问密钥」粘贴进去（不要发在聊天里）。"));
-    l.addView(Ui.btn(this, "🌐 连接 Muse（免费隧道）", v -> {
+    l.addView(Ui.p(this, "打开后，看板娘会在手机上开一个 MCP 服务（Streamable HTTP），Muse Code 等支持 MCP 的 AI 连上后就能读屏幕、点按、输入、打开应用来替你操作手机。敏感操作（付款、发送、删除、安装、输密码等）仍会在气泡里请你确认。需要开启无障碍服务，并保持桌宠运行（确认弹窗显示在她的气泡里）。"));
+    l.addView(Ui.h2(this, "🔒 远程助手（默认关闭）"));
+    l.addView(Ui.p(this, "MCP 服务、「连接 Muse」隧道和代理模式都属于远程助手功能，默认全部关闭，重启手机或重新打开看板娘也不会自动开启。打开总开关需要连续确认 3 次。⚠️ 如果是陌生人（自称客服、公检法、领导等）让你打开，请立即停止，谨防诈骗。"));
+    swRemote = new Switch(this); swRemote.setText("允许远程助手（默认关闭）"); swRemote.setTextSize(15); swRemote.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 8)); l.addView(swRemote);
+    remoteState = Ui.p(this, ""); l.addView(remoteState);
+    l.addView(Ui.btn(this, "⛔ 关闭所有远程功能", v -> { RemoteGate.turnAllOff(this); syncRemoteUi(); toast("已关闭所有远程功能"); }, false));
+    remoteBox = new LinearLayout(this); remoteBox.setOrientation(LinearLayout.VERTICAL); l.addView(remoteBox);
+
+    remoteBox.addView(Ui.h2(this, "🌐 让 Muse App 使用远程助手（免费隧道）"));
+    remoteBox.addView(Ui.p(this, "Muse App 的连接器跑在 Meta 的云端，连不到手机的本机端口。点下面的按钮，看板娘会打开 MCP 服务，并用内置的 Cloudflare 免费临时隧道（不用注册账号）生成一个 https 公网网址。然后：①点「复制 Muse 设置」发给 Muse；②Muse 弹出「添加自定义连接器 / 安全凭据」时，点「复制访问密钥」粘贴进去（不要发在聊天里）。"));
+    remoteBox.addView(Ui.btn(this, "🌐 连接 Muse（免费隧道）", v -> {
+      if (!st.remoteAllowed()) { toast("请先打开「允许远程助手」"); return; }
       if (!Store.a11yOn(this)) toast("提示：还没开无障碍服务，Muse 连上也操作不了手机");
       applyMcpFields(); McpService.connectMuse(this); swMcp.setChecked(true); toast("正在连接，一般 5~20 秒拿到网址"); tick.postDelayed(this::refreshMcp, 800);
     }, true));
-    tunStatus = Ui.p(this, ""); tunStatus.setTextIsSelectable(true); l.addView(tunStatus);
-    l.addView(Ui.btn(this, "📋 复制 Muse 设置", v -> {
+    tunStatus = Ui.p(this, ""); tunStatus.setTextIsSelectable(true); remoteBox.addView(tunStatus);
+    remoteBox.addView(Ui.btn(this, "📋 复制 Muse 设置", v -> {
       String u = McpService.tunnelUrl();
       if (u.isEmpty()) { toast(McpService.tunnelWanted() ? "隧道还在连接，稍等几秒" : "先点「连接 Muse」"); return; }
       copy("Muse 设置", McpService.museSetup(u));
     }, false));
-    l.addView(Ui.btn(this, "📋 复制访问密钥", v -> copySecret(st.mcpToken()), false));
-    l.addView(Ui.btn(this, "⛔ 断开隧道", v -> { McpService.disconnectTunnel(this); toast("已断开公网隧道（本机 MCP 服务仍在）"); tick.postDelayed(this::refreshMcp, 600); }, false));
-    l.addView(Ui.p(this, "⚠️ 注意：\n• 网址每次重新连接都会变，变了要把新设置重新发给 Muse（在 Muse 里更新连接器地址）。\n• 任何人拿到「网址 + 访问密钥」就能操控这台手机。密钥只放进 Muse 的安全凭据框；怀疑泄露就点下面「重新生成 Token」。\n• 付款、发送、删除、安装、输密码等敏感操作仍会在桌宠气泡里等你点「确认」。\n• 没有密钥的请求一律拒绝；同一来源连续 8 次密钥错误会被封 15 分钟。\n• 隧道由 Cloudflare 免费提供，无保证，偶尔会断；国内网络可能连不上 Cloudflare。"));
+    remoteBox.addView(Ui.btn(this, "📋 复制访问密钥", v -> copySecret(st.mcpToken()), false));
+    remoteBox.addView(Ui.btn(this, "⛔ 断开隧道", v -> { McpService.disconnectTunnel(this); toast("已断开公网隧道（本机 MCP 服务仍在）"); tick.postDelayed(this::refreshMcp, 600); }, false));
+    remoteBox.addView(Ui.p(this, "⚠️ 注意：\n• 网址每次重新连接都会变，变了要把新设置重新发给 Muse（在 Muse 里更新连接器地址）。\n• 任何人拿到「网址 + 访问密钥」就能操控这台手机。密钥只放进 Muse 的安全凭据框；怀疑泄露就点下面「重新生成 Token」。\n• 付款、发送、删除、安装、输密码等敏感操作仍会在桌宠气泡里等你点「确认」。\n• 没有密钥的请求一律拒绝；同一来源连续 8 次密钥错误会被封 15 分钟。\n• 隧道由 Cloudflare 免费提供，无保证，偶尔会断；国内网络可能连不上 Cloudflare。"));
 
-    l.addView(Ui.h2(this, "🔧 MCP 高级设置"));
-    swMcp = new Switch(this); swMcp.setText("启用 MCP 服务"); swMcp.setTextSize(15); swMcp.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 8)); l.addView(swMcp);
-    l.addView(Ui.p(this, "端口（默认 8765）"));
-    etMcpPort = edit(); etMcpPort.setInputType(InputType.TYPE_CLASS_NUMBER); l.addView(etMcpPort);
-    swMcpLan = new Switch(this); swMcpLan.setText("允许局域网访问（监听 0.0.0.0；仅在可信网络打开）"); swMcpLan.setTextSize(14); swMcpLan.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 8)); l.addView(swMcpLan);
-    l.addView(Ui.p(this, "访问令牌 Token（客户端请求头 Authorization: Bearer <Token>；不要泄露）"));
-    mcpToken = Ui.p(this, ""); mcpToken.setTextIsSelectable(true); l.addView(mcpToken);
-    l.addView(Ui.btn(this, "📋 复制 Token", v -> copy("Token", st.mcpToken()), false));
-    l.addView(Ui.btn(this, "🔄 重新生成 Token", v -> { st.regenMcpToken(); restartMcp(); refreshMcp(); toast("已生成新 Token，旧的立即失效"); }, false));
-    l.addView(Ui.p(this, "Muse Code 配置（写入 ~/.config/muse/settings.json）："));
-    mcpSnippet = Ui.p(this, ""); mcpSnippet.setTypeface(android.graphics.Typeface.MONOSPACE); mcpSnippet.setTextSize(12); mcpSnippet.setTextIsSelectable(true); l.addView(mcpSnippet);
-    l.addView(Ui.btn(this, "📋 复制 settings.json 配置", v -> copy("settings.json", snippet()), false));
-    mcpStatus = Ui.p(this, ""); l.addView(mcpStatus);
+    remoteBox.addView(Ui.h2(this, "🔧 MCP 高级设置"));
+    swMcp = new Switch(this); swMcp.setText("启用 MCP 服务"); swMcp.setTextSize(15); swMcp.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 8)); remoteBox.addView(swMcp);
+    remoteBox.addView(Ui.p(this, "端口（默认 8765）"));
+    etMcpPort = edit(); etMcpPort.setInputType(InputType.TYPE_CLASS_NUMBER); remoteBox.addView(etMcpPort);
+    swMcpLan = new Switch(this); swMcpLan.setText("允许局域网访问（监听 0.0.0.0；仅在可信网络打开）"); swMcpLan.setTextSize(14); swMcpLan.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 8)); remoteBox.addView(swMcpLan);
+    remoteBox.addView(Ui.p(this, "访问令牌 Token（客户端请求头 Authorization: Bearer <Token>；不要泄露）"));
+    mcpToken = Ui.p(this, ""); mcpToken.setTextIsSelectable(true); remoteBox.addView(mcpToken);
+    remoteBox.addView(Ui.btn(this, "📋 复制 Token", v -> copy("Token", st.mcpToken()), false));
+    remoteBox.addView(Ui.btn(this, "🔄 重新生成 Token", v -> { st.regenMcpToken(); restartMcp(); refreshMcp(); toast("已生成新 Token，旧的立即失效"); }, false));
+    remoteBox.addView(Ui.p(this, "Muse Code 配置（写入 ~/.config/muse/settings.json）："));
+    mcpSnippet = Ui.p(this, ""); mcpSnippet.setTypeface(android.graphics.Typeface.MONOSPACE); mcpSnippet.setTextSize(12); mcpSnippet.setTextIsSelectable(true); remoteBox.addView(mcpSnippet);
+    remoteBox.addView(Ui.btn(this, "📋 复制 settings.json 配置", v -> copy("settings.json", snippet()), false));
+    mcpStatus = Ui.p(this, ""); remoteBox.addView(mcpStatus);
 
     l.addView(Ui.h2(this, "通用"));
     l.addView(sw("语音朗读她的回复（系统 TTS）", "tts", true));
@@ -159,13 +167,30 @@ public class SettingsActivity extends Activity {
     });
     cur = Chars.get(st.charId()); spChar.setSelection(Chars.index(cur.id)); load(); loadAgent();
     swMcp.setChecked(st.mcpEnabled() && McpService.running); swMcpLan.setChecked(st.mcpLan()); etMcpPort.setText(String.valueOf(st.mcpPort()));
-    swMcp.setOnCheckedChangeListener((b0, on) -> { applyMcpFields(); st.setMcpEnabled(on); if (on) McpService.start(this); else McpService.stop(this); tick.postDelayed(this::refreshMcp, 600); });
+    swMcp.setOnCheckedChangeListener((b0, on) -> { if (on && !st.remoteAllowed()) { swMcp.setChecked(false); toast("请先打开「允许远程助手」"); return; } applyMcpFields(); st.setMcpEnabled(on); if (on) McpService.start(this); else McpService.stop(this); tick.postDelayed(this::refreshMcp, 600); });
     swMcpLan.setOnCheckedChangeListener((b0, on) -> { st.setMcpLan(on); restartMcp(); refreshMcp(); });
+    refreshMcp();
+    swRemote.setOnCheckedChangeListener((b0, on) -> {
+      if (remoteSyncing) return;
+      if (!on) { RemoteGate.turnAllOff(this); syncRemoteUi(); toast("已关闭远程助手"); return; }
+      remoteSyncing = true; swRemote.setChecked(false); remoteSyncing = false;
+      RemoteGate.askEnable(this, ok -> { if (ok) toast("已允许远程助手"); syncRemoteUi(); });
+    });
+    syncRemoteUi();
+  }
+  private void syncRemoteUi() {
+    if (swRemote == null) return;
+    boolean on = st.remoteAllowed();
+    remoteSyncing = true; swRemote.setChecked(on); remoteSyncing = false;
+    remoteBox.setVisibility(on ? View.VISIBLE : View.GONE);
+    if (!on && McpService.running) McpService.stop(this);
+    remoteState.setText(on ? "✅ 远程助手已允许。MCP、连接 Muse、代理模式都可以使用；用完请点「⛔ 关闭所有远程功能」。" : "🔒 远程助手已关闭（默认）。MCP 服务、连接 Muse、代理模式都不可用。");
+    if (!on && swMcp != null) swMcp.setChecked(false);
     refreshMcp();
   }
   private final Runnable mcpTick = new Runnable() { @Override public void run() { refreshMcp(); tick.postDelayed(this, 2000); } };
   @Override protected void onPause() { super.onPause(); tick.removeCallbacks(mcpTick); if (etMcpPort != null && applyMcpFields()) restartMcp(); }
-  @Override protected void onResume() { super.onResume(); tick.removeCallbacks(mcpTick); tick.post(mcpTick); if (a11yState != null) a11yState.setText(Store.a11yOn(this) ? "✅ 无障碍服务已开启" : "⚠️ 无障碍服务未开启（免费模式、代理模式不可用）"); }
+  @Override protected void onResume() { super.onResume(); syncRemoteUi(); tick.removeCallbacks(mcpTick); tick.post(mcpTick); if (a11yState != null) a11yState.setText(Store.a11yOn(this) ? "✅ 无障碍服务已开启" : "⚠️ 无障碍服务未开启（免费模式、代理模式不可用）"); }
 
   private ArrayAdapter<String> adapter(List<String> items) { ArrayAdapter<String> a = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, items); a.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item); return a; }
   private EditText edit() { EditText e = new EditText(this); e.setSingleLine(true); e.setTextSize(14); return e; }

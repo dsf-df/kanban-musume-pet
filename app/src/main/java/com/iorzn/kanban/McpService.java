@@ -24,13 +24,15 @@ public class McpService extends Service {
   private McpHttp http; private McpCore core; private CfTunnel tunnel; private int port;
 
   public static void start(Context c) {
+    if (!new Store(c).remoteAllowed()) return; // 远程助手总开关关闭时不启动
     Intent i = new Intent(c, McpService.class);
     if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i); else c.startService(i);
   }
   public static void stop(Context c) { c.stopService(new Intent(c, McpService.class)); }
   /** One tap: MCP on + public Quick Tunnel on. */
   public static void connectMuse(Context c) {
-    Store st = new Store(c); st.setMcpEnabled(true); st.setMcpTunnel(true);
+    Store st = new Store(c); if (!st.remoteAllowed()) return;
+    st.setMcpEnabled(true); st.setMcpTunnel(true);
     if (running) { Intent i = new Intent(c, McpService.class).setAction(ACTION_SYNC); if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i); else c.startService(i); }
     else start(c);
   }
@@ -39,6 +41,24 @@ public class McpService extends Service {
     new Store(c).setMcpTunnel(false);
     if (running) { Intent i = new Intent(c, McpService.class).setAction(ACTION_SYNC); if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i); else c.startService(i); }
   }
+  /** Public tunnel with no request for this long is closed automatically. */
+  public static final long IDLE_OFF_MS = 30 * 60_000L;
+  private final android.os.Handler idleH = new android.os.Handler(android.os.Looper.getMainLooper());
+  private long tunnelSince;
+  private final Runnable idleCheck = new Runnable() { @Override public void run() {
+    if (http == null) return;
+    if (tunnel != null) {
+      long last = Math.max(http.lastRequestAt, tunnelSince);
+      if (System.currentTimeMillis() - last >= IDLE_OFF_MS) {
+        new Store(McpService.this).setMcpTunnel(false);
+        syncTunnel(new Store(McpService.this));
+        PetService p = PetService.instance;
+        if (p != null) p.remoteSay("🌐 隧道 30 分钟没有使用，已自动断开。需要时再点「🌐 连接 Muse」。", "normal");
+      }
+    }
+    idleH.postDelayed(this, 60_000L);
+  } };
+
   public static boolean tunnelWanted() { McpService m = instance; return m != null && m.tunnel != null && m.tunnel.wanted(); }
   public static String tunnelUrl() { McpService m = instance; return m != null && m.tunnel != null && m.tunnel.ready ? m.tunnel.url : ""; }
   public static String tunnelStatus(Context c) {
@@ -73,12 +93,16 @@ public class McpService extends Service {
   @Override public IBinder onBind(Intent i) { return null; }
 
   @Override public int onStartCommand(Intent i, int f, int id) {
+    Store gate = new Store(this);
+    if (!gate.remoteAllowed() || (i == null && !gate.mcpEnabled())) { // 总开关关闭，或系统重启了服务：一律不开
+      gate.setMcpEnabled(false); gate.setMcpTunnel(false); stopSelf(); return START_NOT_STICKY;
+    }
     if (i != null && ACTION_STOP.equals(i.getAction())) { Store s = new Store(this); s.setMcpEnabled(false); s.setMcpTunnel(false); stopSelf(); return START_NOT_STICKY; }
     goForeground();
     Store st = new Store(this);
     if (http == null) {
       PhoneTools tools = new PhoneTools(this);
-      core = new McpCore(tools, "kanban-phone", "看板娘手机控制", "1.4.0", PhoneToolsSchema.INSTRUCTIONS);
+      core = new McpCore(tools, "kanban-phone", "看板娘远程助手", "1.4.1", PhoneToolsSchema.INSTRUCTIONS);
       tools.core = core;
       port = st.mcpPort();
       http = new McpHttp(st.mcpLan(), port, st.mcpToken(), core);
@@ -86,7 +110,8 @@ public class McpService extends Service {
       catch (Exception e) { error = "启动失败：" + e.getMessage() + "（端口可能被占用）"; running = false; http = null; stopSelf(); return START_NOT_STICKY; }
     }
     syncTunnel(st);
-    return START_STICKY;
+    idleH.removeCallbacks(idleCheck); idleH.postDelayed(idleCheck, 60_000L);
+    return START_NOT_STICKY;
   }
 
   private void syncTunnel(Store st) {
@@ -97,7 +122,7 @@ public class McpService extends Service {
         PetService p = PetService.instance;
         if (p != null && changed) p.remoteSay("🌐 隧道重连了，网址变了！长按我 →「📋 复制 Muse 设置」，把新设置发给 Muse。", "sad");
       });
-      http.publicMode = true; tunnel.start();
+      http.publicMode = true; tunnelSince = System.currentTimeMillis(); tunnel.start();
     } else if (!want && tunnel != null) {
       CfTunnel t = tunnel; tunnel = null; http.publicMode = false;
       new Thread(t::stop, "cf-stop").start();
@@ -106,7 +131,7 @@ public class McpService extends Service {
   }
 
   @Override public void onDestroy() {
-    running = false; instance = null;
+    running = false; instance = null; idleH.removeCallbacks(idleCheck);
     if (tunnel != null) { CfTunnel t = tunnel; tunnel = null; t.stop(); }
     if (http != null) http.stop(); http = null;
     super.onDestroy();
@@ -136,15 +161,15 @@ public class McpService extends Service {
 
   private void goForeground() {
     NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
-    if (Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(new NotificationChannel("mcp", "MCP 服务", NotificationManager.IMPORTANCE_LOW));
+    if (Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(new NotificationChannel("mcp", "远程助手", NotificationManager.IMPORTANCE_LOW));
     int fl = Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0;
     PendingIntent open = PendingIntent.getActivity(this, 10, new Intent(this, SettingsActivity.class), fl);
     PendingIntent stop = PendingIntent.getService(this, 11, new Intent(this, McpService.class).setAction(ACTION_STOP), fl);
     Store st = new Store(this);
     Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, "mcp") : new Notification.Builder(this);
     boolean tun = tunnel != null;
-    String tt = tun ? (tunnel.ready ? "Muse 隧道已连接 · " + tunnel.url.replace("https://", "") : "Muse 隧道连接中…") : (st.mcpLan() ? "局域网 " : "仅本机 ") + "端口 " + st.mcpPort() + " · AI 可以通过它操控手机";
-    b.setSmallIcon(R.drawable.ic_stat).setContentTitle(tun ? "看板娘：Muse 可远程控制手机" : "看板娘 MCP 服务运行中")
+    String tt = tun ? (tunnel.ready ? "Muse 隧道已连接 · " + tunnel.url.replace("https://", "") : "Muse 隧道连接中…") : (st.mcpLan() ? "局域网 " : "仅本机 ") + "端口 " + st.mcpPort() + " · 远程助手已由你开启，用完请点「断开」";
+    b.setSmallIcon(R.drawable.ic_stat).setContentTitle(tun ? "看板娘：远程助手（Muse）已开启" : "看板娘：远程助手（MCP）已开启")
       .setContentText(tt)
       .setContentIntent(open).setOngoing(true).addAction(new Notification.Action.Builder(null, "断开", stop).build());
     Notification n = b.build();

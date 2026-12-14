@@ -344,8 +344,9 @@ public class PetService extends Service {
   private void showMenu() {
     menuBox.removeAllViews(); closeChatSilently();
     addRow(btn("💬 聊天", v -> { menuBox.setVisibility(View.GONE); onTapChat(); }), btn("👗 换角色", v -> charMenu()));
-    addRow(btn(agent != null ? "⏹ 停止代理模式" : "🤖 代理模式（操控手机）", v -> { menuBox.setVisibility(View.GONE); refreshPanel(); if (agent != null) stopAgent(); else startAgentInput(); }));
-    if (McpService.tunnelWanted()) addRow(btn("📋 复制 Muse 设置", v -> { menuBox.setVisibility(View.GONE); refreshPanel(); copyMuseSetup(); }), btn("⛔ 断开隧道", v -> { menuBox.setVisibility(View.GONE); refreshPanel(); McpService.disconnectTunnel(this); say("🌐 已断开 Muse 隧道，公网再也连不到这台手机了。", faceFor("sad"), 4000); }));
+    addRow(btn(agent != null ? "⏹ 停止代理模式" : "🤖 代理模式（帮你操作）", v -> { menuBox.setVisibility(View.GONE); refreshPanel(); if (agent != null) stopAgent(); else if (!RemoteGate.on(this)) say(REMOTE_OFF_HINT, faceFor("sad"), 6000); else startAgentInput(); }));
+    if (!RemoteGate.on(this)) { /* 远程助手总开关关闭：不显示连接 Muse 入口 */ }
+    else if (McpService.tunnelWanted()) addRow(btn("📋 复制 Muse 设置", v -> { menuBox.setVisibility(View.GONE); refreshPanel(); copyMuseSetup(); }), btn("⛔ 断开隧道", v -> { menuBox.setVisibility(View.GONE); refreshPanel(); McpService.disconnectTunnel(this); say("🌐 已断开 Muse 隧道，公网再也连不到这台手机了。", faceFor("sad"), 4000); }));
     else addRow(btn("🌐 连接 Muse（免费隧道）", v -> { menuBox.setVisibility(View.GONE); refreshPanel(); connectMuse(); }));
     addRow(btn("📏 大小", v -> sizeMenu()), btn("🔄 转一圈", v -> { menuBox.setVisibility(View.GONE); refreshPanel(); spin(); }));
     addRow(btn("⚙️ 设置", v -> { menuBox.setVisibility(View.GONE); refreshPanel(); startActivity(new Intent(this, SettingsActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }),
@@ -468,6 +469,7 @@ public class PetService extends Service {
     return null;
   }
   private void setAgentInput(boolean on) {
+    if (on && !RemoteGate.on(this)) { agentInput = false; say(REMOTE_OFF_HINT, faceFor("sad"), 6000); return; }
     agentInput = on;
     if (agentToggle != null) { agentToggle.setText(on ? "🤖✓" : "🤖"); agentToggle.setBackground(round(Color.parseColor(on ? "#d9d3ff" : "#eef0ff"), 14)); }
     if (input != null) input.setHint(on ? "让我帮你操作手机…" : "说点什么或打字…");
@@ -477,11 +479,13 @@ public class PetService extends Service {
     }
   }
   private void startAgentInput() {
+    if (!RemoteGate.on(this)) { say(REMOTE_OFF_HINT, faceFor("sad"), 6000); return; }
     String b = agentBlocker(); if (b != null) { say(b, faceFor("sad"), 6000); return; }
     openChat(false); setAgentInput(true);
     if (st.micOnTap()) h.postDelayed(this::startListening, 250);
   }
   private void startAgent(String goal) {
+    if (!RemoteGate.on(this)) { say(REMOTE_OFF_HINT, faceFor("sad"), 6000); return; }
     String b = agentBlocker(); if (b != null) { say(b, faceFor("sad"), 6000); return; }
     DriveService d = DriveService.instance;
     if (d != null && d.isBusy()) { say("免费模式还在处理上一条，稍等一下～", -1, 4000); return; }
@@ -546,6 +550,12 @@ public class PetService extends Service {
     } catch (Exception ignored) {}
   }
 
+  static final String REMOTE_OFF_HINT = "🔒 远程助手默认关闭。要用的话：长按我 → ⚙️ 设置 → 打开「允许远程助手（默认关闭）」，按提示完成 3 次确认。";
+  public void stopAgentForGate() { h.post(() -> { if (agent != null) stopAgent(); }); }
+  public void openSettingsForRemote() {
+    startActivity(new Intent(this, SettingsActivity.class).putExtra("remote", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+  }
+
   // ---------------- MCP 远程控制（给 Muse 等 AI 用） ----------------
   public boolean agentRunning() { return agent != null; }
   /** Called from an MCP worker thread; blocks until the user taps 确认/取消 or the timeout passes. */
@@ -580,7 +590,7 @@ public class PetService extends Service {
     h.post(() -> {
       if (agent != null) return;
       remoteActive = true; h.removeCallbacks(remoteIdle);
-      say("🔌 " + client + " 正在操控手机\n" + what, faceFor("think"), 0);
+      say("🔌 " + client + " 正在通过远程助手操作\n" + what, faceFor("think"), 0);
       agStop.setText("⏹ 断开 MCP"); agStop.setVisibility(View.VISIBLE);
       if (pendingRemote == null) { agYes.setVisibility(View.GONE); agNo.setVisibility(View.GONE); }
       agentRow.setVisibility(View.VISIBLE); refreshPanel();
@@ -593,6 +603,7 @@ public class PetService extends Service {
     h.removeCallbacks(hideBubble); h.postDelayed(hideBubble, 2500);
   }
   private void connectMuse() {
+    if (!RemoteGate.on(this)) { say(REMOTE_OFF_HINT, faceFor("sad"), 6000); return; }
     if (!Store.a11yOn(this) || DriveService.instance == null) { say("先开无障碍服务：长按我 → 设置 → 打开「看板娘·免费模式」，Muse 才能操作手机。", faceFor("sad"), 5500); return; }
     if (!CfTunnel.available(this)) { say("这个版本的安装包里没有适合本机 CPU 的隧道程序 😢", faceFor("sad"), 5000); return; }
     McpService.connectMuse(this);
@@ -617,7 +628,7 @@ public class PetService extends Service {
     st.setMcpEnabled(false); st.setMcpTunnel(false); McpService.stop(this);
     remoteActive = false; h.removeCallbacks(remoteIdle);
     agYes.setVisibility(View.GONE); agNo.setVisibility(View.GONE); agentRow.setVisibility(View.GONE);
-    say("🔌 已断开 MCP 远程控制。要重新开，去 设置 → MCP 服务。", faceFor("sad"), 5000);
+    say("🔌 已断开远程助手（MCP）。要重新开，去 设置 → 远程助手。", faceFor("sad"), 5000);
   }
 
   // ---------------- voice ----------------

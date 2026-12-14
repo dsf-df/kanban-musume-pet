@@ -21,7 +21,7 @@ import javax.crypto.spec.GCMParameterSpec;
 public final class Store {
   public static final String M_API = "api", M_FREE = "free", M_OPEN = "open", M_NONE = "none";
   private final SharedPreferences sp; private final Context ctx;
-  public Store(Context c) { ctx = c.getApplicationContext(); sp = ctx.getSharedPreferences("kanban", Context.MODE_PRIVATE); }
+  public Store(Context c) { ctx = c.getApplicationContext(); sp = ctx.getSharedPreferences("kanban", Context.MODE_PRIVATE); applyRemotePolicy(); }
   public SharedPreferences sp() { return sp; }
 
   public String charId() { return sp.getString("char", "gpt"); }
@@ -144,6 +144,20 @@ public final class Store {
     java.util.List<String> l = new java.util.ArrayList<>();
     for (String k : sp.getAll().keySet()) if (k.startsWith("key_") || k.startsWith("agkey_")) { String v = sp.getString(k, ""); if (!v.isEmpty()) { String d = dec(v); if (!d.isEmpty()) l.add(d); } }
     return l;
+  }
+
+  // ---- 远程助手总开关（v1.4.1 起默认关闭） ----
+  private static final int REMOTE_POLICY = 141;
+  /** One-time on upgrade to v1.4.1: everything remote is switched off, whatever older versions had saved. */
+  public void applyRemotePolicy() {
+    if (sp.getInt("remote_policy", 0) >= REMOTE_POLICY) return;
+    sp.edit().putInt("remote_policy", REMOTE_POLICY).putBoolean("remote_ok", false).putBoolean("mcp_on", false).putBoolean("mcp_tunnel", false).apply();
+  }
+  public boolean remoteAllowed() { return sp.getBoolean("remote_ok", false); }
+  public void setRemoteAllowed(boolean b) {
+    android.content.SharedPreferences.Editor e = sp.edit().putBoolean("remote_ok", b);
+    if (!b) e.putBoolean("mcp_on", false).putBoolean("mcp_tunnel", false);
+    e.apply();
   }
 
   // ---- MCP 服务 ----
