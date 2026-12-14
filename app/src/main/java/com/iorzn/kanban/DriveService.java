@@ -279,4 +279,208 @@ public class DriveService extends AccessibilityService {
     sb.append(' ').append(r.toShortString()).append('\n');
     for (int i = 0; i < n.getChildCount(); i++) { AccessibilityNodeInfo c = n.getChild(i); if (c != null) dumpNode(c, sb, d + 1); }
   }
+
+  // =====================================================================
+  // 代理模式（操控手机）support: screen reading, gestures, actions. Called from the Agent worker thread.
+  // =====================================================================
+  /** PetService registers this so gestures/screenshots pass through / hide the pet overlay. mode 0=normal 1=touch-through 2=hidden */
+  public interface OverlayHook { void set(int mode); }
+  public static volatile OverlayHook overlayHook;
+  private void overlay(int mode) { OverlayHook hk = overlayHook; if (hk != null) try { hk.set(mode); } catch (Exception ignored) {} }
+
+  public static final class Screen {
+    public final List<AccessibilityNodeInfo> nodes = new ArrayList<>();
+    public final List<String> labels = new ArrayList<>();
+    public final List<Rect> rects = new ArrayList<>();
+    public final List<Boolean> scrollables = new ArrayList<>();
+    public String text = "", pkg = "?", sig = ""; public int w, h;
+    /** smallest listed element containing the point, or -1 */
+    public int at(int x, int y) {
+      int best = -1; long area = Long.MAX_VALUE;
+      for (int i = 0; i < rects.size(); i++) { Rect r = rects.get(i); if (r.contains(x, y)) { long a = (long) r.width() * r.height(); if (a < area) { area = a; best = i; } } }
+      return best;
+    }
+  }
+  private static final int MAX_NODES = 220;
+
+  public Screen screen() {
+    Screen s = new Screen();
+    android.util.DisplayMetrics dm = new android.util.DisplayMetrics();
+    ((android.view.WindowManager) getSystemService(WINDOW_SERVICE)).getDefaultDisplay().getRealMetrics(dm);
+    s.w = dm.widthPixels; s.h = dm.heightPixels;
+    StringBuilder sb = new StringBuilder();
+    List<AccessibilityWindowInfo> ws = new ArrayList<>();
+    try { ws.addAll(getWindows()); } catch (Exception ignored) {}
+    // active app window first
+    java.util.Collections.sort(ws, (a, b) -> Boolean.compare(b.isActive(), a.isActive()));
+    String me = getPackageName();
+    for (AccessibilityWindowInfo w : ws) {
+      int type = w.getType();
+      if (type == AccessibilityWindowInfo.TYPE_INPUT_METHOD || type == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY) continue;
+      AccessibilityNodeInfo r = null; try { r = w.getRoot(); } catch (Exception ignored) {}
+      if (r == null || r.getPackageName() == null) continue;
+      String p = r.getPackageName().toString();
+      if (p.equals(me)) continue; // never read our own overlay
+      if (w.isActive() || "?".equals(s.pkg) && type == AccessibilityWindowInfo.TYPE_APPLICATION) s.pkg = p;
+      sb.append("== 窗口 ").append(p).append(type == AccessibilityWindowInfo.TYPE_SYSTEM ? "（系统）" : "").append('\n');
+      collect(r, s, sb, 0, false);
+      if (s.nodes.size() >= MAX_NODES) { sb.append("…（元素太多，已截断）\n"); break; }
+    }
+    if ("?".equals(s.pkg)) { AccessibilityNodeInfo a = getRootInActiveWindow(); if (a != null && a.getPackageName() != null) s.pkg = a.getPackageName().toString(); }
+    if (s.nodes.isEmpty()) sb.append("（读不到任何元素，可能是游戏/视频/锁屏界面，或系统禁止读取）\n");
+    s.text = sb.length() > 12000 ? sb.substring(0, 12000) + "\n…（已截断）" : sb.toString();
+    s.sig = Integer.toHexString(s.text.hashCode());
+    return s;
+  }
+  private static String str(CharSequence c) { return c == null ? "" : c.toString().replace('\n', ' ').trim(); }
+  private static String ownLabel(AccessibilityNodeInfo n) {
+    String t = str(n.getText()), d = str(n.getContentDescription());
+    if (t.isEmpty()) t = d; else if (!d.isEmpty() && !d.equals(t)) t = t + " | " + d;
+    if (t.isEmpty() && Build.VERSION.SDK_INT >= 26) t = str(n.getHintText());
+    return t;
+  }
+  private static String childText(AccessibilityNodeInfo n) {
+    StringBuilder sb = new StringBuilder();
+    walk(n, c -> { if (c == n || sb.length() > 50) return; String t = ownLabel(c); if (!t.isEmpty() && c.isVisibleToUser()) { if (sb.length() > 0) sb.append(' '); sb.append(t); } });
+    return sb.toString();
+  }
+  private void collect(AccessibilityNodeInfo n, Screen s, StringBuilder sb, int depth, boolean insideLabeled) {
+    if (n == null || depth > 60 || s.nodes.size() >= MAX_NODES) return;
+    if (!n.isVisibleToUser()) return;
+    Rect r = new Rect(); n.getBoundsInScreen(r);
+    boolean onScreen = !r.isEmpty() && r.right > 0 && r.bottom > 0 && r.left < s.w && r.top < s.h;
+    boolean click = n.isClickable(), lng = n.isLongClickable(), edit = n.isEditable(), scroll = n.isScrollable(), check = n.isCheckable();
+    boolean actionable = click || lng || edit || scroll || check;
+    String label = ownLabel(n);
+    boolean derived = false;
+    if (label.isEmpty() && (click || lng) && !edit) { label = childText(n); derived = !label.isEmpty(); }
+    boolean keep = onScreen && (actionable || (!label.isEmpty() && !insideLabeled));
+    if (keep) {
+      int id = s.nodes.size();
+      String cls = str(n.getClassName()); int dot = cls.lastIndexOf('.'); if (dot >= 0) cls = cls.substring(dot + 1);
+      String lb = label.length() > 60 ? label.substring(0, 60) + "…" : label;
+      sb.append('[').append(id).append("] ").append(cls.isEmpty() ? "View" : cls);
+      if (!lb.isEmpty()) sb.append(" \"").append(lb.replace("\"", "'")).append('"');
+      sb.append(" @").append(r.centerX()).append(',').append(r.centerY());
+      if (click) sb.append(" click"); if (lng) sb.append(" long"); if (edit) sb.append(" edit"); if (scroll) sb.append(" scroll");
+      if (check) sb.append(n.isChecked() ? " checked" : " unchecked");
+      if (n.isPassword()) sb.append(" password"); if (!n.isEnabled()) sb.append(" disabled"); if (n.isFocused()) sb.append(" focused");
+      sb.append('\n');
+      s.nodes.add(n); s.labels.add(label); s.rects.add(r); s.scrollables.add(scroll);
+    }
+    boolean inside = insideLabeled || (keep && derived);
+    for (int i = 0; i < n.getChildCount(); i++) { AccessibilityNodeInfo c = null; try { c = n.getChild(i); } catch (Exception ignored) {} if (c != null) collect(c, s, sb, depth + 1, inside); }
+  }
+
+  /** Wait until the screen stops changing (max ~3.5 s). */
+  public void waitSettle() {
+    sleep(700); String last = null; long t0 = System.currentTimeMillis();
+    while (System.currentTimeMillis() - t0 < 3000) {
+      String sig = screen().sig; if (sig.equals(last)) return; last = sig; sleep(450);
+    }
+  }
+
+  /** API 30+: JPEG screenshot (pet hidden), scaled to maxW, base64. null on failure/older Android. */
+  public String screenshotB64(int maxW) {
+    if (Build.VERSION.SDK_INT < 30) return null;
+    final android.graphics.Bitmap[] out = {null};
+    final java.util.concurrent.CountDownLatch l = new java.util.concurrent.CountDownLatch(1);
+    overlay(2); sleep(160);
+    try {
+      takeScreenshot(android.view.Display.DEFAULT_DISPLAY, getMainExecutor(), new TakeScreenshotCallback() {
+        @Override public void onSuccess(ScreenshotResult r) {
+          try { android.hardware.HardwareBuffer hb = r.getHardwareBuffer(); android.graphics.Bitmap b = android.graphics.Bitmap.wrapHardwareBuffer(hb, r.getColorSpace());
+            if (b != null) out[0] = b.copy(android.graphics.Bitmap.Config.ARGB_8888, false); hb.close(); } catch (Exception ignored) {}
+          l.countDown();
+        }
+        @Override public void onFailure(int e) { l.countDown(); }
+      });
+      l.await(3, java.util.concurrent.TimeUnit.SECONDS);
+    } catch (Exception ignored) {} finally { overlay(0); }
+    android.graphics.Bitmap b = out[0]; if (b == null) return null;
+    if (b.getWidth() > maxW) { int hh = (int) ((long) b.getHeight() * maxW / b.getWidth()); b = android.graphics.Bitmap.createScaledBitmap(b, maxW, hh, true); }
+    java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+    b.compress(android.graphics.Bitmap.CompressFormat.JPEG, 60, bo);
+    return android.util.Base64.encodeToString(bo.toByteArray(), android.util.Base64.NO_WRAP);
+  }
+
+  private boolean gesture(android.graphics.Path path, long ms) {
+    final boolean[] ok = {false};
+    final java.util.concurrent.CountDownLatch l = new java.util.concurrent.CountDownLatch(1);
+    overlay(1);
+    try {
+      android.accessibilityservice.GestureDescription g = new android.accessibilityservice.GestureDescription.Builder()
+          .addStroke(new android.accessibilityservice.GestureDescription.StrokeDescription(path, 0, Math.max(1, ms))).build();
+      boolean sent = dispatchGesture(g, new GestureResultCallback() {
+        @Override public void onCompleted(android.accessibilityservice.GestureDescription d) { ok[0] = true; l.countDown(); }
+        @Override public void onCancelled(android.accessibilityservice.GestureDescription d) { l.countDown(); }
+      }, main);
+      if (sent) l.await(ms + 3000, java.util.concurrent.TimeUnit.MILLISECONDS);
+    } catch (Exception ignored) {} finally { sleep(80); overlay(0); }
+    return ok[0];
+  }
+  public boolean tap(int x, int y, long ms) { android.graphics.Path p = new android.graphics.Path(); p.moveTo(Math.max(0, x), Math.max(0, y)); return gesture(p, ms); }
+  public boolean swipe(int x1, int y1, int x2, int y2, long ms) { android.graphics.Path p = new android.graphics.Path(); p.moveTo(x1, y1); p.lineTo(x2, y2); return gesture(p, ms); }
+  public boolean global(int action) { return performGlobalAction(action); }
+
+  public boolean click(AccessibilityNodeInfo n) {
+    if (n == null) return false;
+    AccessibilityNodeInfo c = n;
+    for (int i = 0; c != null && i < 5; i++) { if (c.isClickable() && c.isEnabled()) { if (c.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true; break; } c = c.getParent(); }
+    Rect r = new Rect(); n.getBoundsInScreen(r);
+    return !r.isEmpty() && tap(r.centerX(), r.centerY(), 60);
+  }
+  public boolean longClick(AccessibilityNodeInfo n) {
+    if (n == null) return false;
+    AccessibilityNodeInfo c = n;
+    for (int i = 0; c != null && i < 5; i++) { if (c.isLongClickable()) { if (c.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK)) return true; break; } c = c.getParent(); }
+    Rect r = new Rect(); n.getBoundsInScreen(r);
+    return !r.isEmpty() && tap(r.centerX(), r.centerY(), 900);
+  }
+  private AccessibilityNodeInfo focusedInput() {
+    try { AccessibilityNodeInfo f = findFocus(AccessibilityNodeInfo.FOCUS_INPUT); if (f != null && f.isEditable()) return f; } catch (Exception ignored) {}
+    return null;
+  }
+  public boolean setText(AccessibilityNodeInfo n, String text) {
+    if (n != null && !n.isEditable()) { click(n); sleep(400); AccessibilityNodeInfo f = focusedInput(); if (f != null) n = f; }
+    if (n == null) n = focusedInput();
+    if (n == null) return false;
+    if (n.getPackageName() != null && getPackageName().contentEquals(n.getPackageName())) return false; // never type into ourselves
+    n.performAction(AccessibilityNodeInfo.ACTION_FOCUS);
+    if (!n.isFocused()) n.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+    sleep(200);
+    Bundle b = new Bundle(); b.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text);
+    if (n.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, b)) return true;
+    AccessibilityNodeInfo f = focusedInput();
+    return f != null && f.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, b);
+  }
+  public boolean enter(AccessibilityNodeInfo n) {
+    if (Build.VERSION.SDK_INT < 30) return false;
+    AccessibilityNodeInfo t = focusedInput(); if (t == null) t = n; if (t == null) return false;
+    t.refresh();
+    return t.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.getId());
+  }
+  public boolean scroll(AccessibilityNodeInfo n, String dir, Screen s) {
+    if (n == null) { // biggest scrollable on screen
+      long best = 0;
+      for (int i = 0; i < s.nodes.size(); i++) if (s.scrollables.get(i)) { Rect r = s.rects.get(i); long a = (long) r.width() * r.height(); if (a > best) { best = a; n = s.nodes.get(i); } }
+    }
+    boolean fwd = dir.equals("down") || dir.equals("right");
+    if (n != null) {
+      if (Build.VERSION.SDK_INT >= 23) {
+        AccessibilityNodeInfo.AccessibilityAction aa = dir.equals("down") ? AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_DOWN
+            : dir.equals("up") ? AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_UP
+            : dir.equals("left") ? AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_LEFT : AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_RIGHT;
+        if (n.performAction(aa.getId())) return true;
+      }
+      if (n.performAction(fwd ? AccessibilityNodeInfo.ACTION_SCROLL_FORWARD : AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)) return true;
+    }
+    int cx = s.w / 2, cy = s.h / 2, dy = s.h / 4, dx = s.w / 3;
+    switch (dir) {
+      case "up": return swipe(cx, cy - dy, cx, cy + dy, 350);
+      case "left": return swipe(cx - dx, cy, cx + dx, cy, 300);
+      case "right": return swipe(cx + dx, cy, cx - dx, cy, 300);
+      default: return swipe(cx, cy + dy, cx, cy - dy, 350);
+    }
+  }
 }

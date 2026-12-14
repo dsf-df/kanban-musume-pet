@@ -16,6 +16,7 @@
     <intent><action android:name="android.speech.RecognitionService"/></intent>
     <intent><action android:name="android.intent.action.TTS_SERVICE"/></intent>
     <intent><action android:name="android.intent.action.ASSIST"/></intent>
+    <intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent>
   </queries>
   <application android:label="看板娘" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher"
       android:allowBackup="false" android:supportsRtl="true" android:theme="@android:style/Theme.Material.Light.NoActionBar">

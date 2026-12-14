@@ -63,4 +63,30 @@ public final class Launch {
     Intent i = c.getPackageManager().getLaunchIntentForPackage(pkg);
     if (i != null) { i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); try { c.startActivity(i); } catch (Exception ignored) {} }
   }
+
+  /** 代理模式 open_app: package name, or fuzzy match against launcher labels. */
+  public static String findPkg(Context c, String q) {
+    if (q == null) return null; q = q.trim(); if (q.isEmpty()) return null;
+    if (q.contains(".") && installed(c, q) && c.getPackageManager().getLaunchIntentForPackage(q) != null) return q;
+    PackageManager pm = c.getPackageManager();
+    Intent i = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+    java.util.List<android.content.pm.ResolveInfo> l = pm.queryIntentActivities(i, 0);
+    String n = q.toLowerCase(java.util.Locale.ROOT).replace(" ", "");
+    String contains = null, rev = null;
+    for (android.content.pm.ResolveInfo r : l) {
+      String pkg = r.activityInfo.packageName;
+      String lab = String.valueOf(r.loadLabel(pm)).toLowerCase(java.util.Locale.ROOT).replace(" ", "");
+      if (lab.equals(n) || pkg.equalsIgnoreCase(q)) return pkg;
+      if (contains == null && !lab.isEmpty() && lab.contains(n)) contains = pkg;
+      if (rev == null && lab.length() >= 2 && n.contains(lab)) rev = pkg;
+    }
+    if (contains != null) return contains;
+    if (rev != null) return rev;
+    String[][] alias = {{"设置", "com.android.settings"}, {"settings", "com.android.settings"}, {"chrome", "com.android.chrome"}, {"浏览器", "com.android.chrome"},
+        {"微信", "com.tencent.mm"}, {"qq", "com.tencent.mobileqq"}, {"支付宝", "com.eg.android.AlipayGphone"}, {"淘宝", "com.taobao.taobao"},
+        {"小红书", "com.xingin.xhs"}, {"抖音", "com.ss.android.ugc.aweme"}, {"b站", "tv.danmaku.bili"}, {"哔哩哔哩", "tv.danmaku.bili"},
+        {"chatgpt", "com.openai.chatgpt"}, {"gemini", "com.google.android.apps.bard"}, {"x", "com.twitter.android"}, {"twitter", "com.twitter.android"}};
+    for (String[] a : alias) if (n.equals(a[0]) && installed(c, a[1])) return a[1];
+    return null;
+  }
 }

@@ -28,6 +28,9 @@ public class SettingsActivity extends Activity {
   private Store st; private Chars.Ch cur;
   private Spinner spChar, spMode, spProv; private EditText etBase, etModel, etKey; private TextView keyState, modeHelp, a11yState;
   private LinearLayout apiBox; private final List<String> modeIds = new ArrayList<>();
+  private Spinner spAg; private EditText etAgBase, etAgModel, etAgKey; private Switch swAgVision; private TextView agKeyState; private int agLoaded = -1;
+  private static final String[] AG_IDS = {Store.AG_MUSE, Store.AG_OPENAI, Store.AG_GEMINI, Store.AG_CUSTOM};
+  private static final String[] AG_NAMES = {"Muse（Meta，默认）", "OpenAI", "Google Gemini", "自定义 OpenAI 兼容（中转站等）"};
   private static final String[] PROV_IDS = {Chars.P_OPENAI, Chars.P_GEMINI, Chars.P_ANTHROPIC};
   private static final String[] PROV_NAMES = {"OpenAI 兼容（OpenAI / xAI Grok / DeepSeek / 中转站）", "Google Gemini", "Anthropic Claude"};
 
@@ -59,6 +62,23 @@ public class SettingsActivity extends Activity {
     apiBox.addView(Ui.p(this, "免费申请 Gemini Key：aistudio.google.com → Get API key。OpenAI：platform.openai.com/api-keys。语音识别不可用的手机，会用这里的 OpenAI 或 Gemini Key 把语音转成文字。"));
     l.addView(Ui.btn(this, "💾 保存这个角色的设置", v -> save(), true));
 
+    l.addView(Ui.h2(this, "🤖 代理模式大脑"));
+    l.addView(Ui.p(this, "代理模式（操控手机）：长按她 →「🤖 代理模式（操控手机）」，或在聊天框点 🤖 / 以「/代理」开头，说出要做的事，比如「打开设置把亮度调低」。她会读屏幕、让大模型决定下一步、再用无障碍去点按/输入/滑动，最多 25 步，气泡里随时可以「⏹ 停止代理」。付款、转账、发送消息、删除、安装卸载、输入密码等操作会先停下来请你确认。需要开启下方的无障碍服务。"));
+    l.addView(Ui.p(this, "接口类型"));
+    spAg = new Spinner(this); spAg.setAdapter(adapter(java.util.Arrays.asList(AG_NAMES))); l.addView(spAg);
+    l.addView(Ui.p(this, "接口地址（留空用默认，OpenAI 兼容的 /v1 地址）"));
+    etAgBase = edit(); l.addView(etAgBase);
+    l.addView(Ui.p(this, "模型名称（留空用默认）"));
+    etAgModel = edit(); l.addView(etAgModel);
+    l.addView(Ui.p(this, "API Key（只保存在本机，用系统密钥库加密；每种接口类型分开保存）"));
+    etAgKey = edit(); etAgKey.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD); l.addView(etAgKey);
+    agKeyState = Ui.p(this, ""); l.addView(agKeyState);
+    swAgVision = new Switch(this); swAgVision.setText("发送屏幕截图给模型（识图，Android 11+；更准但更费 token）"); swAgVision.setTextSize(14); swAgVision.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 8)); l.addView(swAgVision);
+    l.addView(Ui.p(this, "Muse Key：打开 dev.meta.ai 登录 → 控制台创建 API Key。默认地址 https://api.meta.ai/v1，模型 muse-ember-1.1（便宜、支持识图）。也可以填 muse-spark-1.3 等。"));
+    l.addView(Ui.btn(this, "💾 保存代理模式设置", v -> saveAgent(), true));
+    l.addView(Ui.btn(this, "🔌 测试连接", v -> testAgent(), false));
+    l.addView(Ui.btn(this, "清除当前接口类型的 Key", v -> { st.saveAgent(AG_IDS[spAg.getSelectedItemPosition()], etAgBase.getText().toString().trim(), etAgModel.getText().toString().trim(), swAgVision.isChecked(), ""); loadAgent(); toast("已清除"); }, false));
+
     l.addView(Ui.h2(this, "通用"));
     l.addView(sw("语音朗读她的回复（系统 TTS）", "tts", true));
     l.addView(sw("单击她时立刻开始听我说话（关掉则只弹出输入框）", "micOnTap", true));
@@ -67,7 +87,7 @@ public class SettingsActivity extends Activity {
     l.addView(sw("自动轮换姿势（每 9 秒）", "autopose", true));
     l.addView(Ui.p(this, Launch.freeformSupported(this) ? "本机系统报告支持自由窗口（小窗）。" : "本机系统没有报告支持第三方小窗启动，免费模式会全屏打开对方 App，完成后自动切回。"));
 
-    l.addView(Ui.h2(this, "免费模式（无障碍服务）说明"));
+    l.addView(Ui.h2(this, "免费模式 / 代理模式（无障碍服务）说明"));
     l.addView(Ui.p(this, getString(R.string.a11y_desc)));
     l.addView(Ui.p(this, "开启步骤：点下面按钮 → 在「已下载的应用 / 已安装的服务」里找到「看板娘·免费模式（模拟操作）」→ 打开 → 确认。\n• 小米/红米：设置 → 更多设置 → 无障碍 → 已下载的应用；还要在 应用设置 里给看板娘开「后台弹出界面」并把省电策略设为「无限制」，否则服务会被系统关掉。\n• 华为/荣耀：设置 → 辅助功能 → 无障碍 → 看板娘；并在 应用启动管理 里允许后台活动。\n• Android 13+ 如果提示「受限设置」：先到 设置 → 应用 → 看板娘 → 右上角 ⋮ →「允许受限制的设置」，再回来开启。"));
     a11yState = Ui.p(this, ""); l.addView(a11yState);
@@ -88,9 +108,16 @@ public class SettingsActivity extends Activity {
       @Override public void onItemSelected(AdapterView<?> a, View v, int i, long id) { hints(); }
       @Override public void onNothingSelected(AdapterView<?> a) {}
     });
-    cur = Chars.get(st.charId()); spChar.setSelection(Chars.index(cur.id)); load();
+    spAg.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+      @Override public void onItemSelected(AdapterView<?> a, View v, int i, long id) {
+        if (agLoaded >= 0 && i != agLoaded) { etAgBase.setText(""); etAgModel.setText(""); agLoaded = i; }
+        agHints();
+      }
+      @Override public void onNothingSelected(AdapterView<?> a) {}
+    });
+    cur = Chars.get(st.charId()); spChar.setSelection(Chars.index(cur.id)); load(); loadAgent();
   }
-  @Override protected void onResume() { super.onResume(); if (a11yState != null) a11yState.setText(Store.a11yOn(this) ? "✅ 无障碍服务已开启" : "⚠️ 无障碍服务未开启（免费模式不可用）"); }
+  @Override protected void onResume() { super.onResume(); if (a11yState != null) a11yState.setText(Store.a11yOn(this) ? "✅ 无障碍服务已开启" : "⚠️ 无障碍服务未开启（免费模式、代理模式不可用）"); }
 
   private ArrayAdapter<String> adapter(List<String> items) { ArrayAdapter<String> a = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, items); a.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item); return a; }
   private EditText edit() { EditText e = new EditText(this); e.setSingleLine(true); e.setTextSize(14); return e; }
@@ -132,6 +159,35 @@ public class SettingsActivity extends Activity {
     String k = etKey.getText().toString().trim();
     st.saveApi(cur.id, PROV_IDS[spProv.getSelectedItemPosition()], etBase.getText().toString().trim(), etModel.getText().toString().trim(), k.isEmpty() ? null : k);
     load(); toast("已保存 " + cur.name + " 的设置");
+  }
+  private void loadAgent() {
+    String p = st.agProv(); int idx = 0; for (int i = 0; i < AG_IDS.length; i++) if (AG_IDS[i].equals(p)) idx = i;
+    agLoaded = -1; spAg.setSelection(idx); etAgBase.setText(st.agRawBase()); etAgModel.setText(st.agRawModel()); etAgKey.setText("");
+    swAgVision.setChecked(st.agVision()); agHints();
+    spAg.post(() -> agLoaded = spAg.getSelectedItemPosition());
+  }
+  private void agHints() {
+    String p = AG_IDS[spAg.getSelectedItemPosition()];
+    etAgBase.setHint(Store.AG_CUSTOM.equals(p) ? "https://你的中转/v1" : Store.agDefBase(p)); etAgModel.setHint(Store.agDefModel(p));
+    etAgKey.setHint(Store.AG_GEMINI.equals(p) ? "AIza…" : "粘贴 API Key");
+    boolean has = !st.sp().getString("agkey_" + p, "").isEmpty();
+    agKeyState.setText(has ? "✅ 已保存这个接口类型的 Key（留空保存则保持不变）" : "还没有 Key");
+  }
+  private void saveAgent() {
+    String k = etAgKey.getText().toString().trim();
+    st.saveAgent(AG_IDS[spAg.getSelectedItemPosition()], etAgBase.getText().toString().trim(), etAgModel.getText().toString().trim(), swAgVision.isChecked(), k.isEmpty() ? null : k);
+    loadAgent(); toast("已保存代理模式设置");
+  }
+  private void testAgent() {
+    saveAgent();
+    if (!st.agHasKey()) { toast("先填 API Key"); return; }
+    toast("正在连接 " + st.agModel() + " …");
+    new Thread(() -> {
+      String msg;
+      try { String r = Agent.ping(st); msg = "✅ 连接成功：" + Agent.clip(r, 40); }
+      catch (Exception e) { msg = "😣 连接失败：" + (e.getMessage() == null ? e.toString() : e.getMessage()); }
+      final String m = msg; runOnUiThread(() -> Toast.makeText(this, m, Toast.LENGTH_LONG).show());
+    }).start();
   }
   private void debugDump() {
     if (DriveService.instance == null) { toast("请先开启无障碍服务「看板娘·免费模式」"); return; }

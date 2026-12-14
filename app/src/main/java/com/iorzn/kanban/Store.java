@@ -102,4 +102,37 @@ public final class Store {
       return new String(c.doFinal(all, 12, all.length - 12), StandardCharsets.UTF_8);
     } catch (Exception e) { return ""; }
   }
+
+  // ---- 代理模式大脑 ----
+  public static final String AG_MUSE = "muse", AG_OPENAI = "openai", AG_GEMINI = "gemini", AG_CUSTOM = "custom";
+  public String agProv() { return sp.getString("ag_prov", AG_MUSE); }
+  public String agRawBase() { return sp.getString("ag_base", ""); }
+  public String agRawModel() { return sp.getString("ag_model", ""); }
+  public String agBase() { String s = agRawBase().trim(); return s.isEmpty() ? agDefBase(agProv()) : s; }
+  public String agModel() { String s = agRawModel().trim(); return s.isEmpty() ? agDefModel(agProv()) : s; }
+  public static String agDefBase(String p) {
+    if (AG_OPENAI.equals(p)) return "https://api.openai.com/v1";
+    if (AG_GEMINI.equals(p)) return "https://generativelanguage.googleapis.com/v1beta/openai";
+    if (AG_CUSTOM.equals(p)) return "https://api.openai.com/v1";
+    return "https://api.meta.ai/v1";
+  }
+  public static String agDefModel(String p) {
+    if (AG_OPENAI.equals(p) || AG_CUSTOM.equals(p)) return "gpt-4o-mini";
+    if (AG_GEMINI.equals(p)) return "gemini-2.5-flash";
+    return "muse-ember-1.1";
+  }
+  public boolean agVision() { return sp.getBoolean("ag_vision", true); }
+  public String agKey() { String s = sp.getString("agkey_" + agProv(), ""); return s.isEmpty() ? "" : dec(s); }
+  public boolean agHasKey() { return !sp.getString("agkey_" + agProv(), "").isEmpty(); }
+  public void saveAgent(String prov, String base, String model, boolean vision, String key) {
+    SharedPreferences.Editor e = sp.edit().putString("ag_prov", prov).putString("ag_base", base).putString("ag_model", model).putBoolean("ag_vision", vision);
+    if (key != null) e.putString("agkey_" + prov, key.isEmpty() ? "" : enc(key));
+    e.apply();
+  }
+  /** Every stored key (decrypted), so the agent can refuse to type them anywhere. */
+  public java.util.List<String> allKeys() {
+    java.util.List<String> l = new java.util.ArrayList<>();
+    for (String k : sp.getAll().keySet()) if (k.startsWith("key_") || k.startsWith("agkey_")) { String v = sp.getString(k, ""); if (!v.isEmpty()) { String d = dec(v); if (!d.isEmpty()) l.add(d); } }
+    return l;
+  }
 }

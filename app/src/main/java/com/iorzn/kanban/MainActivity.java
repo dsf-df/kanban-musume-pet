@@ -30,7 +30,7 @@ public class MainActivity extends Activity {
     try (InputStream in = getAssets().open("c/gpt_b0.webp")) { iv.setImageBitmap(BitmapFactory.decodeStream(in)); } catch (Exception ignored) {}
     iv.setAdjustViewBounds(true); l.addView(iv, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 200)));
     l.addView(Ui.title(this, "看板娘 · 桌面宠物"));
-    l.addView(Ui.p(this, "博客 blog.iorzn.com 的看板娘们（GPT 娘、Gemini 娘、Grok 娘、Claude 娘、大肥鱼）搬到手机桌面上啦。\n\n• 拖动她到任意位置，松手会自动贴边\n• 单击：和她聊天（语音或打字）/ 或直接打开对应 App\n• 双击：换表情和姿势\n• 长按：菜单（聊天、换角色、大小、转一圈、设置、隐藏）"));
+    l.addView(Ui.p(this, "博客 blog.iorzn.com 的看板娘们（GPT 娘、Gemini 娘、Grok 娘、Claude 娘、大肥鱼）搬到手机桌面上啦。\n\n• 拖动她到任意位置，松手会自动贴边\n• 单击：和她聊天（语音或打字）/ 或直接打开对应 App\n• 双击：换表情和姿势\n• 长按：菜单（聊天、代理模式、换角色、大小、转一圈、设置、隐藏）\n\n🤖 新：代理模式（操控手机）——说一句「打开设置把亮度调低」，她会自己读屏幕、点按、输入、滑动帮你完成，大脑默认用 Meta 的 Muse 模型（需要你自己的 API Key）。代理模式需要开启无障碍服务（下面第 ④ 步）。付款、发消息、删除等操作会先问你。"));
     l.addView(Ui.h2(this, "第一步：授权"));
     bOverlay = Ui.btn(this, "", v -> startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName()))), false); l.addView(bOverlay);
     bNotif = Ui.btn(this, "", v -> { if (Build.VERSION.SDK_INT >= 33) requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 2); }, false); l.addView(bNotif);
@@ -43,7 +43,7 @@ public class MainActivity extends Activity {
     status = Ui.p(this, ""); l.addView(status);
     l.addView(Ui.h2(this, "小米 / 华为 / OPPO / vivo 用户注意"));
     l.addView(Ui.p(this, "国产系统常会在后台杀掉桌宠，或默认不让显示悬浮窗：\n• 小米/红米（MIUI/HyperOS）：设置 → 应用设置 → 看板娘 → 权限 → 打开「显示悬浮窗」「后台弹出界面」；省电策略选「无限制」；最近任务里下拉锁定。\n• 华为/荣耀（HarmonyOS/MagicOS）：设置 → 应用 → 看板娘 → 悬浮窗 打开；应用启动管理 → 关闭自动管理，打开「允许后台活动」。\n• OPPO/一加/realme（ColorOS）：设置 → 应用管理 → 看板娘 → 悬浮窗、耗电管理 → 允许后台运行。\n• vivo/iQOO（OriginOS）：i管家 → 应用管理 → 权限 → 悬浮窗；后台高耗电 → 允许。"));
-    TextView ver = Ui.p(this, "\n版本 1.0.0 · 开源：github.com/dsf-df/kanban-musume-pet"); l.addView(ver);
+    TextView ver = Ui.p(this, "\n版本 1.1.0 · 开源：github.com/dsf-df/kanban-musume-pet"); l.addView(ver);
     setContentView(sv);
     if (getIntent().getBooleanExtra("askMic", false)) askMic();
   }
@@ -65,7 +65,7 @@ public class MainActivity extends Activity {
     bNotif.setText((n ? "✅ " : "② ") + "允许通知（用来显示常驻通知和「停止」按钮）");
     boolean m = Build.VERSION.SDK_INT < 23 || checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
     bMic.setText((m ? "✅ " : "③ ") + "允许麦克风（可选，用来语音聊天）");
-    bA11y.setText((Store.a11yOn(this) ? "✅ " : "④ ") + "开启无障碍「免费模式」（可选，实验功能）");
+    bA11y.setText((Store.a11yOn(this) ? "✅ " : "④ ") + "开启无障碍服务（免费模式、代理模式需要）");
     status.setText(PetService.running ? "状态：桌宠运行中 ✨" : "状态：未启动");
   }
   private void start() {

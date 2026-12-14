@@ -72,7 +72,9 @@ public class PetService extends Service {
   private FrameLayout petRoot; private ImageView pet; private WindowManager.LayoutParams petLp;
   private LinearLayout panel; private WindowManager.LayoutParams panelLp; private boolean panelAdded = false;
   private LinearLayout bubbleBox, chatRow, menuBox; private ImageView avatar; private TextView bubName, bubText; private ScrollView bubScroll;
-  private EditText input; private Button mic;
+  private EditText input; private Button mic, agentToggle;
+  private LinearLayout agentRow; private Button agYes, agNo, agStop;
+  private volatile Agent agent; private boolean agentInput = false, agentAsking = false;
   private Chars.Ch ch; private int body = 0, face = 0; private boolean onRight = true, turning = false;
   private final LruCache<String, Bitmap> cache = new LruCache<>(12);
   private final Map<String, List<Ai.Msg>> history = new HashMap<>(); private final Set<String> personaSent = new HashSet<>();
@@ -92,6 +94,7 @@ public class PetService extends Service {
     st = new Store(this); wm = (WindowManager) getSystemService(WINDOW_SERVICE); ch = Chars.get(st.charId());
     goForeground();
     buildPet(); buildPanel();
+    DriveService.overlayHook = this::overlayModeSync;
     tts = new TextToSpeech(this, s -> { if (s == TextToSpeech.SUCCESS) { int r = tts.setLanguage(Locale.SIMPLIFIED_CHINESE); ttsReady = r >= 0; } });
     h.postDelayed(() -> greet(), 600);
     schedulePose();
@@ -105,6 +108,7 @@ public class PetService extends Service {
 
   @Override public void onDestroy() {
     running = false; h.removeCallbacksAndMessages(null);
+    if (agent != null) agent.cancel(); agent = null; DriveService.overlayHook = null;
     try { if (petRoot != null) wm.removeView(petRoot); } catch (Exception ignored) {}
     try { if (panelAdded) wm.removeView(panel); } catch (Exception ignored) {}
     if (sr != null) sr.destroy(); if (tts != null) tts.shutdown(); if (recording) stopRecording(false);
@@ -239,10 +243,16 @@ public class PetService extends Service {
     input.setOnEditorActionListener((v, a, e) -> { if (a == EditorInfo.IME_ACTION_SEND || (e != null && e.getKeyCode() == KeyEvent.KEYCODE_ENTER)) { sendInput(); return true; } return false; });
     Button send = btn("发送", v -> sendInput()); Button close = btn("✕", v -> closeChat());
     LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1); ip.setMargins(dp(6), 0, dp(6), 0);
-    chatRow.addView(mic); chatRow.addView(input, ip); chatRow.addView(send);
+    agentToggle = btn("🤖", v -> setAgentInput(!agentInput));
+    chatRow.addView(mic); chatRow.addView(agentToggle); chatRow.addView(input, ip); chatRow.addView(send);
     LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT); cp.setMargins(dp(4), 0, 0, 0);
     chatRow.addView(close, cp);
     chatRow.setVisibility(View.GONE); panel.addView(chatRow);
+
+    agentRow = new LinearLayout(this); agentRow.setOrientation(LinearLayout.HORIZONTAL); agentRow.setPadding(0, dp(8), 0, 0);
+    agYes = btn("✅ 确认", v -> answerConfirm(true)); agNo = btn("❌ 取消", v -> answerConfirm(false)); agStop = btn("⏹ 停止代理", v -> stopAgent());
+    for (Button b0 : new Button[]{agYes, agNo, agStop}) { LinearLayout.LayoutParams lp0 = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1); lp0.setMargins(dp(3), 0, dp(3), 0); agentRow.addView(b0, lp0); }
+    agentRow.setVisibility(View.GONE); panel.addView(agentRow);
 
     menuBox = new LinearLayout(this); menuBox.setOrientation(LinearLayout.VERTICAL); menuBox.setVisibility(View.GONE); panel.addView(menuBox);
 
@@ -270,7 +280,7 @@ public class PetService extends Service {
     try { wm.updateViewLayout(panel, panelLp); } catch (Exception ignored) {}
   }
   private void refreshPanel() {
-    boolean any = bubbleBox.getVisibility() == View.VISIBLE || chatRow.getVisibility() == View.VISIBLE || menuBox.getVisibility() == View.VISIBLE;
+    boolean any = bubbleBox.getVisibility() == View.VISIBLE || chatRow.getVisibility() == View.VISIBLE || menuBox.getVisibility() == View.VISIBLE || agentRow.getVisibility() == View.VISIBLE;
     if (any && !panelAdded) { try { wm.addView(panel, panelLp); panelAdded = true; } catch (Exception ignored) {} h.post(this::placePanel); }
     else if (!any && panelAdded) { try { wm.removeView(panel); } catch (Exception ignored) {} panelAdded = false; }
     else h.post(this::placePanel);
@@ -285,7 +295,7 @@ public class PetService extends Service {
     h.removeCallbacks(faceTick); h.postDelayed(faceTick, 6000);
   }
   private void hideBubbleNow() {
-    if (chatRow.getVisibility() == View.VISIBLE || listening || recording) return;
+    if (chatRow.getVisibility() == View.VISIBLE || listening || recording || agent != null) return;
     bubbleBox.setVisibility(View.GONE); refreshPanel();
   }
 
@@ -297,6 +307,7 @@ public class PetService extends Service {
 
   private void onTap() {
     menuBox.setVisibility(View.GONE);
+    if (agent != null) { bubbleBox.setVisibility(View.VISIBLE); agentRow.setVisibility(View.VISIBLE); refreshPanel(); if (!agentAsking) Toast.makeText(this, "代理模式进行中，点「⏹ 停止代理」可以随时停下", Toast.LENGTH_SHORT).show(); else openChat(false); return; }
     String m = st.mode(ch);
     if (Store.M_OPEN.equals(m)) {
       if (!Launch.installed(this, ch.app)) { say("手机上还没装 " + ch.appName + " App 哦～先去应用商店装一个吧。", -1, 4500); return; }
@@ -327,6 +338,7 @@ public class PetService extends Service {
   private void showMenu() {
     menuBox.removeAllViews(); closeChatSilently();
     addRow(btn("💬 聊天", v -> { menuBox.setVisibility(View.GONE); onTapChat(); }), btn("👗 换角色", v -> charMenu()));
+    addRow(btn(agent != null ? "⏹ 停止代理模式" : "🤖 代理模式（操控手机）", v -> { menuBox.setVisibility(View.GONE); refreshPanel(); if (agent != null) stopAgent(); else startAgentInput(); }));
     addRow(btn("📏 大小", v -> sizeMenu()), btn("🔄 转一圈", v -> { menuBox.setVisibility(View.GONE); refreshPanel(); spin(); }));
     addRow(btn("⚙️ 设置", v -> { menuBox.setVisibility(View.GONE); refreshPanel(); startActivity(new Intent(this, SettingsActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }),
         btn("🙈 隐藏", v -> stopSelf()));
@@ -392,6 +404,15 @@ public class PetService extends Service {
 
   private void send(String text) {
     hideKeyboard(); if (tts != null) tts.stop();
+    if (agent != null && agentAsking) {
+      agentAsking = false; Agent a = agent; closeChatSilently(); agentRow.setVisibility(View.VISIBLE);
+      say("「" + text + "」收到～继续干活", -1, 0); a.answer(text); return;
+    }
+    if (agent != null) { say("代理模式还在进行中，先点「⏹ 停止代理」再聊吧～", -1, 0); return; }
+    String goal = null;
+    if (agentInput) goal = text;
+    else for (String pre : new String[]{"/代理", "代理：", "代理:", "/agent"}) if (text.startsWith(pre)) { goal = text.substring(pre.length()).trim(); break; }
+    if (goal != null) { if (goal.isEmpty()) { setAgentInput(true); return; } startAgent(goal); return; }
     final Chars.Ch c = ch; String m = st.mode(c);
     List<Ai.Msg> hist = history.get(c.id); if (hist == null) { hist = new ArrayList<>(); history.put(c.id, hist); }
     hist.add(new Ai.Msg("user", text)); while (hist.size() > 10) hist.remove(0);
@@ -429,6 +450,88 @@ public class PetService extends Service {
     if (r.face < 0 && ch.faces > 1) r.face = rnd.nextInt(ch.faces);
     say(r.text, r.face, Math.max(7000, r.text.length() * 260L));
     if (st.tts() && ttsReady) tts.speak(r.text.replaceAll("[\\p{So}\\p{Cn}]", ""), TextToSpeech.QUEUE_FLUSH, null, "r");
+  }
+
+  // ---------------- 代理模式（操控手机） ----------------
+  private String agentBlocker() {
+    if (!Store.a11yOn(this) || DriveService.instance == null) return "代理模式要先开启无障碍服务：长按我 → 设置 → 打开「看板娘·免费模式」。";
+    if (!st.agHasKey()) return "还没设置代理模式大脑的 API Key～长按我 → ⚙️ 设置 →「代理模式大脑」，默认用 Muse（Meta）。";
+    return null;
+  }
+  private void setAgentInput(boolean on) {
+    agentInput = on;
+    if (agentToggle != null) { agentToggle.setText(on ? "🤖✓" : "🤖"); agentToggle.setBackground(round(Color.parseColor(on ? "#d9d3ff" : "#eef0ff"), 14)); }
+    if (input != null) input.setHint(on ? "让我帮你操作手机…" : "说点什么或打字…");
+    if (on) {
+      String b = agentBlocker(); if (b != null) { agentInput = false; setAgentInput(false); say(b, faceFor("sad"), 6000); return; }
+      say("🤖 代理模式：告诉我要在手机上做什么，比如「打开设置把亮度调低」「在 Chrome 搜索今天天气」。", faceFor("happy"), 0);
+    }
+  }
+  private void startAgentInput() {
+    String b = agentBlocker(); if (b != null) { say(b, faceFor("sad"), 6000); return; }
+    openChat(false); setAgentInput(true);
+    if (st.micOnTap()) h.postDelayed(this::startListening, 250);
+  }
+  private void startAgent(String goal) {
+    String b = agentBlocker(); if (b != null) { say(b, faceFor("sad"), 6000); return; }
+    DriveService d = DriveService.instance;
+    if (d != null && d.isBusy()) { say("免费模式还在处理上一条，稍等一下～", -1, 4000); return; }
+    setAgentInput(false); closeChatSilently();
+    agYes.setVisibility(View.GONE); agNo.setVisibility(View.GONE); agStop.setVisibility(View.VISIBLE); agentRow.setVisibility(View.VISIBLE);
+    say("🤖 好的，开始：「" + goal + "」", faceFor("happy"), 0);
+    final Agent a = new Agent(st, ch, goal, new Agent.Ui() {
+      @Override public void step(String t, String mood) { if (agent != null) say("🤖 " + t, faceFor(mood), 0); }
+      @Override public void confirm(String q) {
+        if (agent == null) return;
+        say(q, faceFor("ask"), 0); agYes.setVisibility(View.VISIBLE); agNo.setVisibility(View.VISIBLE); agentRow.setVisibility(View.VISIBLE); refreshPanel();
+        if (st.tts() && ttsReady) tts.speak("这一步需要你确认", TextToSpeech.QUEUE_FLUSH, null, "c");
+      }
+      @Override public void ask(String q) {
+        if (agent == null) return;
+        agentAsking = true; say("🤖 " + q + "\n（在下面输入或说出你的回答）", faceFor("ask"), 0); openChat(false);
+      }
+      @Override public void finished(String summary, boolean ok) { endAgent(); say((ok ? "✅ " : "") + summary, faceFor(ok ? "happy" : "sad"), Math.max(8000, summary.length() * 260L));
+        if (st.tts() && ttsReady) tts.speak(summary.replaceAll("[\\p{So}\\p{Cn}]", ""), TextToSpeech.QUEUE_FLUSH, null, "f"); }
+    });
+    agent = a;
+    Thread t = new Thread(a, "agent"); t.setDaemon(true); t.start();
+  }
+  private void answerConfirm(boolean ok) {
+    agYes.setVisibility(View.GONE); agNo.setVisibility(View.GONE); refreshPanel();
+    Agent a = agent; if (a != null) { say(ok ? "好，继续～" : "好，这步不做了。", -1, 0); a.confirm(ok); }
+  }
+  private void stopAgent() {
+    Agent a = agent; endAgent(); if (a != null) a.cancel();
+    say("好的，已经停下啦～", faceFor("sad"), 4000);
+  }
+  private void endAgent() {
+    agent = null; agentAsking = false;
+    agYes.setVisibility(View.GONE); agNo.setVisibility(View.GONE); agentRow.setVisibility(View.GONE);
+    if (chatRow.getVisibility() == View.VISIBLE) closeChatSilently();
+    overlayMode(0); refreshPanel();
+  }
+  private int faceFor(String mood) {
+    if (ch.faces <= 1) return 0;
+    String[] want = "happy".equals(mood) ? new String[]{"开心", "微笑", "浅笑", "大笑"} : "sad".equals(mood) ? new String[]{"委屈", "生气", "嘟嘴", "惊讶"}
+        : "ask".equals(mood) ? new String[]{"惊讶", "害羞"} : null;
+    if (want != null) for (String w : want) for (int i = 0; i < ch.faceNames.length && i < ch.faces; i++) if (ch.faceNames[i].contains(w)) return i;
+    return (face + 1) % ch.faces;
+  }
+  /** Called by DriveService on its worker thread around gestures / screenshots. */
+  private void overlayModeSync(int mode) {
+    if (Looper.myLooper() == Looper.getMainLooper()) { overlayMode(mode); return; }
+    final java.util.concurrent.CountDownLatch l = new java.util.concurrent.CountDownLatch(1);
+    h.post(() -> { try { overlayMode(mode); } finally { l.countDown(); } });
+    try { l.await(1, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException ignored) {}
+  }
+  private void overlayMode(int mode) {
+    int nt = WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+    try {
+      petLp.flags = mode >= 1 ? petLp.flags | nt : petLp.flags & ~nt; petRoot.setVisibility(mode == 2 ? View.INVISIBLE : View.VISIBLE); wm.updateViewLayout(petRoot, petLp);
+    } catch (Exception ignored) {}
+    if (panelAdded) try {
+      panelLp.flags = mode >= 1 ? panelLp.flags | nt : panelLp.flags & ~nt; panel.setVisibility(mode == 2 ? View.INVISIBLE : View.VISIBLE); wm.updateViewLayout(panel, panelLp);
+    } catch (Exception ignored) {}
   }
 
   // ---------------- voice ----------------
