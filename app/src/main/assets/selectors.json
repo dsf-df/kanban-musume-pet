@@ -1,0 +1,167 @@
+{
+  "_comment": "免费模式（模拟操作）的界面选择器。官方 App 更新后识别失败时，可改这里重新编译；或用『调试：导出当前界面节点』把节点发给开发者。",
+  "stableMs": 1600,
+  "timeoutMs": 60000,
+  "launchWaitMs": 12000,
+  "pollMs": 500,
+  "default": {
+    "inputIds": [],
+    "inputHints": [
+      "消息",
+      "询问",
+      "输入",
+      "Message",
+      "Ask",
+      "Type",
+      "Chat"
+    ],
+    "sendDescs": [
+      "发送",
+      "Send",
+      "提交",
+      "Submit"
+    ],
+    "busyDescs": [
+      "停止",
+      "Stop",
+      "暂停生成",
+      "Stop generating",
+      "Stop response"
+    ],
+    "ignoreTexts": []
+  },
+  "apps": {
+    "com.openai.chatgpt": {
+      "inputIds": [
+        "com.openai.chatgpt:id/composer_edit_text",
+        "com.openai.chatgpt:id/input",
+        "composer_text_input",
+        "prompt_textarea"
+      ],
+      "inputHints": [
+        "询问任何问题",
+        "有问题，尽管问",
+        "消息",
+        "Ask anything",
+        "Message",
+        "Ask ChatGPT"
+      ],
+      "sendDescs": [
+        "发送提示",
+        "发送消息",
+        "发送",
+        "Send prompt",
+        "Send message",
+        "Send"
+      ],
+      "busyDescs": [
+        "停止生成",
+        "停止",
+        "Stop generating",
+        "Stop streaming",
+        "Stop"
+      ],
+      "ignoreTexts": [
+        "ChatGPT 也可能会犯错。请核查重要信息。",
+        "ChatGPT can make mistakes. Check important info.",
+        "ChatGPT",
+        "新聊天",
+        "New chat"
+      ]
+    },
+    "com.google.android.apps.bard": {
+      "inputIds": [
+        "com.google.android.apps.bard:id/input_text",
+        "input_text",
+        "chat_input"
+      ],
+      "inputHints": [
+        "问问 Gemini",
+        "询问 Gemini",
+        "Ask Gemini",
+        "Message Gemini",
+        "Enter a prompt"
+      ],
+      "sendDescs": [
+        "发送",
+        "提交",
+        "Send message",
+        "Send",
+        "Submit"
+      ],
+      "busyDescs": [
+        "停止回答",
+        "停止",
+        "Stop response",
+        "Stop"
+      ],
+      "ignoreTexts": [
+        "Gemini 可能会出错，请仔细核查",
+        "Gemini can make mistakes, so double-check it",
+        "Gemini"
+      ]
+    },
+    "com.google.android.googlequicksearchbox": {
+      "inputIds": [],
+      "inputHints": [
+        "问问 Gemini",
+        "Ask Gemini",
+        "Message Gemini"
+      ],
+      "sendDescs": [
+        "发送",
+        "Send"
+      ],
+      "busyDescs": [
+        "停止",
+        "Stop"
+      ],
+      "ignoreTexts": []
+    },
+    "ai.x.grok": {
+      "inputIds": [],
+      "inputHints": [
+        "问点什么",
+        "提问",
+        "Ask anything",
+        "Ask Grok",
+        "What do you want to know?"
+      ],
+      "sendDescs": [
+        "发送",
+        "Send",
+        "Submit"
+      ],
+      "busyDescs": [
+        "停止",
+        "Stop"
+      ],
+      "ignoreTexts": [
+        "Grok"
+      ]
+    },
+    "com.anthropic.claude": {
+      "inputIds": [],
+      "inputHints": [
+        "与 Claude 聊天",
+        "Chat with Claude",
+        "Reply to Claude",
+        "How can I help"
+      ],
+      "sendDescs": [
+        "发送消息",
+        "发送",
+        "Send message",
+        "Send"
+      ],
+      "busyDescs": [
+        "停止",
+        "Stop response",
+        "Stop"
+      ],
+      "ignoreTexts": [
+        "Claude"
+      ]
+    }
+  }
+}

@@ -1,0 +1,105 @@
+package com.iorzn.kanban;
+
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.os.Build;
+import android.provider.Settings;
+import android.security.keystore.KeyGenParameterSpec;
+import android.security.keystore.KeyProperties;
+import android.util.Base64;
+
+import java.nio.charset.StandardCharsets;
+import java.security.KeyStore;
+
+import javax.crypto.Cipher;
+import javax.crypto.KeyGenerator;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.GCMParameterSpec;
+
+/** Local-only settings. API keys are encrypted with an Android Keystore AES key (never leave the phone). */
+public final class Store {
+  public static final String M_API = "api", M_FREE = "free", M_OPEN = "open", M_NONE = "none";
+  private final SharedPreferences sp; private final Context ctx;
+  public Store(Context c) { ctx = c.getApplicationContext(); sp = ctx.getSharedPreferences("kanban", Context.MODE_PRIVATE); }
+  public SharedPreferences sp() { return sp; }
+
+  public String charId() { return sp.getString("char", "gpt"); }
+  public void setChar(String id) { sp.edit().putString("char", id).apply(); }
+  public int sizeDp() { return sp.getInt("size", 150); }
+  public void setSize(int dp) { sp.edit().putInt("size", dp).apply(); }
+  public boolean tts() { return sp.getBoolean("tts", true); }
+  public boolean freeform() { return sp.getBoolean("freeform", true); }
+  public boolean autoPose() { return sp.getBoolean("autopose", true); }
+  public boolean micOnTap() { return sp.getBoolean("micOnTap", true); }
+
+  public String mode(Chars.Ch c) {
+    String m = sp.getString("mode_" + c.id, null);
+    if (m != null) return m;
+    if (c.app.isEmpty()) return M_NONE;
+    return a11yOn(ctx) ? M_FREE : M_OPEN;
+  }
+  public void setMode(String id, String m) { sp.edit().putString("mode_" + id, m).apply(); }
+  public String provider(Chars.Ch c) { return sp.getString("prov_" + c.id, c.provider); }
+  public String base(Chars.Ch c) { String s = sp.getString("base_" + c.id, ""); return s.trim().isEmpty() ? defBase(provider(c), c) : s.trim(); }
+  public String rawBase(Chars.Ch c) { return sp.getString("base_" + c.id, ""); }
+  public String model(Chars.Ch c) { String s = sp.getString("model_" + c.id, ""); return s.trim().isEmpty() ? defModel(provider(c), c) : s.trim(); }
+  public String rawModel(Chars.Ch c) { return sp.getString("model_" + c.id, ""); }
+  public static String defBase(String p, Chars.Ch c) {
+    if (p.equals(c.provider)) return c.baseUrl;
+    if (Chars.P_GEMINI.equals(p)) return "https://generativelanguage.googleapis.com/v1beta";
+    if (Chars.P_ANTHROPIC.equals(p)) return "https://api.anthropic.com";
+    return "https://api.openai.com/v1";
+  }
+  public static String defModel(String p, Chars.Ch c) {
+    if (p.equals(c.provider)) return c.model;
+    if (Chars.P_GEMINI.equals(p)) return "gemini-2.5-flash";
+    if (Chars.P_ANTHROPIC.equals(p)) return "claude-sonnet-4-5";
+    return "gpt-4o-mini";
+  }
+  public void saveApi(String id, String prov, String base, String model, String key) {
+    SharedPreferences.Editor e = sp.edit().putString("prov_" + id, prov).putString("base_" + id, base).putString("model_" + id, model);
+    if (key != null) e.putString("key_" + id, key.isEmpty() ? "" : enc(key));
+    e.apply();
+  }
+  public String key(Chars.Ch c) { String s = sp.getString("key_" + c.id, ""); return s.isEmpty() ? "" : dec(s); }
+  public boolean hasKey(Chars.Ch c) { return !sp.getString("key_" + c.id, "").isEmpty(); }
+
+  public static boolean a11yOn(Context c) {
+    try {
+      String s = Settings.Secure.getString(c.getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+      if (s == null) return false;
+      String me = new ComponentName(c, DriveService.class).flattenToString();
+      String me2 = new ComponentName(c, DriveService.class).flattenToShortString();
+      for (String p : s.split(":")) if (p.equalsIgnoreCase(me) || p.equalsIgnoreCase(me2)) return true;
+    } catch (Exception ignored) {}
+    return false;
+  }
+
+  // ---- encryption ----
+  private static SecretKey secret() throws Exception {
+    KeyStore ks = KeyStore.getInstance("AndroidKeyStore"); ks.load(null);
+    if (ks.containsAlias("kanban_k")) return ((KeyStore.SecretKeyEntry) ks.getEntry("kanban_k", null)).getSecretKey();
+    KeyGenerator g = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
+    g.init(new KeyGenParameterSpec.Builder("kanban_k", KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
+        .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build());
+    return g.generateKey();
+  }
+  static String enc(String s) {
+    try {
+      Cipher c = Cipher.getInstance("AES/GCM/NoPadding"); c.init(Cipher.ENCRYPT_MODE, secret());
+      byte[] iv = c.getIV(), ct = c.doFinal(s.getBytes(StandardCharsets.UTF_8));
+      byte[] all = new byte[iv.length + ct.length]; System.arraycopy(iv, 0, all, 0, iv.length); System.arraycopy(ct, 0, all, iv.length, ct.length);
+      return "e1:" + Base64.encodeToString(all, Base64.NO_WRAP);
+    } catch (Exception e) { return "p1:" + Base64.encodeToString(s.getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP); }
+  }
+  static String dec(String s) {
+    try {
+      if (s.startsWith("p1:")) return new String(Base64.decode(s.substring(3), Base64.NO_WRAP), StandardCharsets.UTF_8);
+      byte[] all = Base64.decode(s.substring(3), Base64.NO_WRAP);
+      Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
+      c.init(Cipher.DECRYPT_MODE, secret(), new GCMParameterSpec(128, all, 0, 12));
+      return new String(c.doFinal(all, 12, all.length - 12), StandardCharsets.UTF_8);
+    } catch (Exception e) { return ""; }
+  }
+}

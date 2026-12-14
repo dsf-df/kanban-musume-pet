@@ -1,0 +1,503 @@
+package com.iorzn.kanban;
+
+import android.Manifest;
+import android.animation.ValueAnimator;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.pm.ServiceInfo;
+import android.content.res.Configuration;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Color;
+import android.graphics.PixelFormat;
+import android.graphics.drawable.GradientDrawable;
+import android.media.MediaRecorder;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import android.speech.RecognitionListener;
+import android.speech.RecognizerIntent;
+import android.speech.SpeechRecognizer;
+import android.speech.tts.TextToSpeech;
+import android.text.InputType;
+import android.util.DisplayMetrics;
+import android.util.LruCache;
+import android.view.GestureDetector;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewConfiguration;
+import android.view.WindowManager;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.io.File;
+import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Random;
+import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/** Foreground service that hosts the floating pet (TYPE_APPLICATION_OVERLAY). */
+public class PetService extends Service {
+  public static final String ACTION_STOP = "com.iorzn.kanban.STOP", ACTION_REFRESH = "com.iorzn.kanban.REFRESH";
+  public static volatile boolean running = false;
+  private static final String CH_ID = "pet";
+
+  private WindowManager wm; private Store st; private final Handler h = new Handler(Looper.getMainLooper());
+  private final Random rnd = new Random(); private final ExecutorService io = Executors.newSingleThreadExecutor();
+  private FrameLayout petRoot; private ImageView pet; private WindowManager.LayoutParams petLp;
+  private LinearLayout panel; private WindowManager.LayoutParams panelLp; private boolean panelAdded = false;
+  private LinearLayout bubbleBox, chatRow, menuBox; private ImageView avatar; private TextView bubName, bubText; private ScrollView bubScroll;
+  private EditText input; private Button mic;
+  private Chars.Ch ch; private int body = 0, face = 0; private boolean onRight = true, turning = false;
+  private final LruCache<String, Bitmap> cache = new LruCache<>(12);
+  private final Map<String, List<Ai.Msg>> history = new HashMap<>(); private final Set<String> personaSent = new HashSet<>();
+  private TextToSpeech tts; private boolean ttsReady = false;
+  private SpeechRecognizer sr; private boolean listening = false, recording = false, srBroken = false;
+  private MediaRecorder rec; private File recFile;
+  private final Runnable hideBubble = this::hideBubbleNow, faceTick = this::faceTick, poseTick = this::poseTick, recLimit = () -> { if (recording) stopRecording(true); };
+
+  @Override public IBinder onBind(Intent i) { return null; }
+
+  int dp(float v) { return (int) (v * getResources().getDisplayMetrics().density + 0.5f); }
+  DisplayMetrics screen() { DisplayMetrics dm = new DisplayMetrics(); wm.getDefaultDisplay().getRealMetrics(dm); return dm; }
+  int overlayType() { return Build.VERSION.SDK_INT >= 26 ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY : WindowManager.LayoutParams.TYPE_PHONE; }
+
+  @Override public void onCreate() {
+    super.onCreate(); running = true;
+    st = new Store(this); wm = (WindowManager) getSystemService(WINDOW_SERVICE); ch = Chars.get(st.charId());
+    goForeground();
+    buildPet(); buildPanel();
+    tts = new TextToSpeech(this, s -> { if (s == TextToSpeech.SUCCESS) { int r = tts.setLanguage(Locale.SIMPLIFIED_CHINESE); ttsReady = r >= 0; } });
+    h.postDelayed(() -> greet(), 600);
+    schedulePose();
+  }
+
+  @Override public int onStartCommand(Intent i, int f, int id) {
+    if (i != null && ACTION_STOP.equals(i.getAction())) { stopSelf(); return START_NOT_STICKY; }
+    if (i != null && ACTION_REFRESH.equals(i.getAction())) { goForeground(); ch = Chars.get(st.charId()); setBody(0); applySize(); }
+    return START_STICKY;
+  }
+
+  @Override public void onDestroy() {
+    running = false; h.removeCallbacksAndMessages(null);
+    try { if (petRoot != null) wm.removeView(petRoot); } catch (Exception ignored) {}
+    try { if (panelAdded) wm.removeView(panel); } catch (Exception ignored) {}
+    if (sr != null) sr.destroy(); if (tts != null) tts.shutdown(); if (recording) stopRecording(false);
+    io.shutdownNow(); super.onDestroy();
+  }
+
+  // ---------------- notification ----------------
+  private void goForeground() {
+    NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+    if (Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(new NotificationChannel(CH_ID, "桌宠运行中", NotificationManager.IMPORTANCE_MIN));
+    int fl = Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0;
+    PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), fl);
+    PendingIntent stop = PendingIntent.getService(this, 1, new Intent(this, PetService.class).setAction(ACTION_STOP), fl);
+    Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, CH_ID) : new Notification.Builder(this);
+    b.setSmallIcon(R.drawable.ic_stat).setContentTitle("看板娘在桌面陪你").setContentText("点这里打开设置")
+      .setContentIntent(open).setOngoing(true).addAction(new Notification.Action.Builder(null, "停止", stop).build());
+    Notification n = b.build();
+    if (Build.VERSION.SDK_INT >= 34) {
+      int type = ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE;
+      if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) type |= ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE;
+      try { startForeground(7, n, type); } catch (Exception e) { startForeground(7, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE); }
+    } else startForeground(7, n);
+  }
+
+  // ---------------- pet window ----------------
+  private Bitmap bmp(String path) {
+    Bitmap b = cache.get(path); if (b != null) return b;
+    try (InputStream in = getAssets().open(path)) { b = BitmapFactory.decodeStream(in); if (b != null) cache.put(path, b); } catch (Exception ignored) {}
+    return b;
+  }
+
+  private void buildPet() {
+    petRoot = new FrameLayout(this);
+    pet = new ImageView(this); pet.setAdjustViewBounds(true); pet.setScaleType(ImageView.ScaleType.FIT_CENTER);
+    petRoot.addView(pet, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, dp(st.sizeDp())));
+    pet.setImageBitmap(bmp(ch.body(0)));
+    petLp = new WindowManager.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, overlayType(),
+        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS, PixelFormat.TRANSLUCENT);
+    petLp.gravity = Gravity.TOP | Gravity.START;
+    DisplayMetrics dm = screen();
+    petLp.x = st.sp().getInt("px", dm.widthPixels - dp(st.sizeDp() * 0.8f)); petLp.y = st.sp().getInt("py", dm.heightPixels / 2);
+    onRight = st.sp().getBoolean("pright", true);
+    wm.addView(petRoot, petLp);
+    petRoot.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> { if (r - l != or - ol) h.post(() -> snap(false)); });
+
+    final int slop = ViewConfiguration.get(this).getScaledTouchSlop();
+    final GestureDetector gd = new GestureDetector(this, new GestureDetector.SimpleOnGestureListener() {
+      @Override public boolean onDown(MotionEvent e) { return true; }
+      @Override public boolean onSingleTapConfirmed(MotionEvent e) { onTap(); return true; }
+      @Override public boolean onDoubleTap(MotionEvent e) { nextExpression(); return true; }
+      @Override public void onLongPress(MotionEvent e) { if (!dragging) showMenu(); }
+    });
+    petRoot.setOnTouchListener(new View.OnTouchListener() {
+      float dx, dy; int sx, sy;
+      @Override public boolean onTouch(View v, MotionEvent e) {
+        switch (e.getActionMasked()) {
+          case MotionEvent.ACTION_DOWN: dragging = false; dx = e.getRawX(); dy = e.getRawY(); sx = petLp.x; sy = petLp.y; break;
+          case MotionEvent.ACTION_MOVE:
+            if (!dragging && (Math.abs(e.getRawX() - dx) > slop * 1.5f || Math.abs(e.getRawY() - dy) > slop * 1.5f)) {
+              dragging = true; MotionEvent c = MotionEvent.obtain(e); c.setAction(MotionEvent.ACTION_CANCEL); gd.onTouchEvent(c); c.recycle();
+            }
+            if (dragging) { petLp.x = (int) (sx + e.getRawX() - dx); petLp.y = (int) (sy + e.getRawY() - dy); wm.updateViewLayout(petRoot, petLp); placePanel(); return true; }
+            break;
+          case MotionEvent.ACTION_UP: case MotionEvent.ACTION_CANCEL:
+            if (dragging) { dragging = false; snap(true); return true; }
+        }
+        if (!dragging) gd.onTouchEvent(e);
+        return true;
+      }
+    });
+  }
+  private boolean dragging = false;
+
+  private void snap(boolean animate) {
+    DisplayMetrics dm = screen(); int w = petRoot.getWidth() > 0 ? petRoot.getWidth() : dp(st.sizeDp() * 0.7f), hh = petRoot.getHeight() > 0 ? petRoot.getHeight() : dp(st.sizeDp());
+    if (animate) onRight = petLp.x + w / 2 > dm.widthPixels / 2;
+    final int target = onRight ? dm.widthPixels - w : 0;
+    petLp.y = Math.max(0, Math.min(petLp.y, dm.heightPixels - hh));
+    if (!animate) { petLp.x = target; try { wm.updateViewLayout(petRoot, petLp); } catch (Exception ignored) {} placePanel(); savePos(); return; }
+    ValueAnimator va = ValueAnimator.ofInt(petLp.x, target); va.setDuration(260);
+    va.addUpdateListener(a -> { petLp.x = (int) a.getAnimatedValue(); try { wm.updateViewLayout(petRoot, petLp); } catch (Exception ignored) {} placePanel(); });
+    va.addListener(new android.animation.AnimatorListenerAdapter() { @Override public void onAnimationEnd(android.animation.Animator a) { savePos(); } });
+    va.start();
+  }
+  private void savePos() { st.sp().edit().putInt("px", petLp.x).putInt("py", petLp.y).putBoolean("pright", onRight).apply(); }
+
+  @Override public void onConfigurationChanged(Configuration c) { super.onConfigurationChanged(c); h.postDelayed(() -> snap(false), 300); }
+
+  private void applySize() {
+    FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) pet.getLayoutParams(); lp.height = dp(st.sizeDp()); pet.setLayoutParams(lp);
+    h.postDelayed(() -> snap(false), 150);
+  }
+  private void setBody(int i) { if (ch.bodies == 0) return; body = ((i % ch.bodies) + ch.bodies) % ch.bodies; pet.setImageBitmap(bmp(ch.body(body))); }
+  private void setFace(int i) { face = ((i % ch.faces) + ch.faces) % ch.faces; avatar.setImageBitmap(bmp(ch.face(face))); }
+
+  private void schedulePose() { h.removeCallbacks(poseTick); if (st.autoPose() && ch.bodies > 1) h.postDelayed(poseTick, 9000); }
+  private void poseTick() { if (!turning && !dragging) setBody(body + 1); schedulePose(); }
+  private void faceTick() { if (bubbleBox.getVisibility() == View.VISIBLE && ch.faces > 1) { setFace(face + 1); h.postDelayed(faceTick, 6000); } }
+
+  // ---------------- panel (bubble + chat + menu) ----------------
+  private GradientDrawable round(int color, float r) { GradientDrawable g = new GradientDrawable(); g.setColor(color); g.setCornerRadius(dp(r)); return g; }
+  private Button btn(String t, View.OnClickListener l) {
+    Button b = new Button(this); b.setText(t); b.setAllCaps(false); b.setTextSize(13); b.setTextColor(Color.parseColor("#33334d"));
+    b.setBackground(round(Color.parseColor("#eef0ff"), 14)); b.setMinHeight(0); b.setMinimumHeight(0); b.setMinWidth(0); b.setMinimumWidth(0);
+    b.setPadding(dp(10), dp(6), dp(10), dp(6)); b.setOnClickListener(l); return b;
+  }
+
+  private void buildPanel() {
+    panel = new LinearLayout(this); panel.setOrientation(LinearLayout.VERTICAL);
+    panel.setPadding(dp(10), dp(8), dp(10), dp(8)); panel.setBackground(round(Color.argb(245, 255, 255, 255), 16));
+    if (Build.VERSION.SDK_INT >= 21) panel.setElevation(dp(6));
+
+    bubbleBox = new LinearLayout(this); bubbleBox.setOrientation(LinearLayout.HORIZONTAL);
+    avatar = new ImageView(this); avatar.setScaleType(ImageView.ScaleType.CENTER_CROP);
+    if (Build.VERSION.SDK_INT >= 21) { avatar.setClipToOutline(true); avatar.setBackground(round(Color.WHITE, 21)); }
+    bubbleBox.addView(avatar, new LinearLayout.LayoutParams(dp(42), dp(42)));
+    LinearLayout col = new LinearLayout(this); col.setOrientation(LinearLayout.VERTICAL); col.setPadding(dp(8), 0, 0, 0);
+    bubName = new TextView(this); bubName.setTextSize(11); bubName.setTextColor(Color.parseColor("#7b6cff"));
+    bubText = new TextView(this); bubText.setTextSize(14); bubText.setTextColor(Color.parseColor("#222233")); bubText.setLineSpacing(0, 1.15f);
+    bubScroll = new ScrollView(this) { @Override protected void onMeasure(int w, int hs) { super.onMeasure(w, MeasureSpec.makeMeasureSpec(dp(190), MeasureSpec.AT_MOST)); } };
+    bubScroll.addView(bubText);
+    col.addView(bubName); col.addView(bubScroll);
+    bubbleBox.addView(col, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+    bubbleBox.setOnClickListener(v -> { if (chatRow.getVisibility() != View.VISIBLE && aiMode()) openChat(false); });
+    panel.addView(bubbleBox);
+
+    chatRow = new LinearLayout(this); chatRow.setOrientation(LinearLayout.HORIZONTAL); chatRow.setGravity(Gravity.CENTER_VERTICAL); chatRow.setPadding(0, dp(8), 0, 0);
+    mic = btn("🎤", v -> toggleMic());
+    input = new EditText(this); input.setHint("说点什么或打字…"); input.setTextSize(14); input.setSingleLine(true);
+    input.setImeOptions(EditorInfo.IME_ACTION_SEND); input.setInputType(InputType.TYPE_CLASS_TEXT);
+    input.setBackground(round(Color.parseColor("#f4f4fa"), 12)); input.setPadding(dp(8), dp(6), dp(8), dp(6));
+    input.setOnEditorActionListener((v, a, e) -> { if (a == EditorInfo.IME_ACTION_SEND || (e != null && e.getKeyCode() == KeyEvent.KEYCODE_ENTER)) { sendInput(); return true; } return false; });
+    Button send = btn("发送", v -> sendInput()); Button close = btn("✕", v -> closeChat());
+    LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1); ip.setMargins(dp(6), 0, dp(6), 0);
+    chatRow.addView(mic); chatRow.addView(input, ip); chatRow.addView(send);
+    LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT); cp.setMargins(dp(4), 0, 0, 0);
+    chatRow.addView(close, cp);
+    chatRow.setVisibility(View.GONE); panel.addView(chatRow);
+
+    menuBox = new LinearLayout(this); menuBox.setOrientation(LinearLayout.VERTICAL); menuBox.setVisibility(View.GONE); panel.addView(menuBox);
+
+    panelLp = new WindowManager.LayoutParams(dp(250), WindowManager.LayoutParams.WRAP_CONTENT, overlayType(), 0, PixelFormat.TRANSLUCENT);
+    panelLp.gravity = Gravity.TOP | Gravity.START; setPanelFocusable(false);
+    panel.setOnTouchListener((v, e) -> { if (e.getActionMasked() == MotionEvent.ACTION_OUTSIDE && menuBox.getVisibility() == View.VISIBLE) { menuBox.setVisibility(View.GONE); refreshPanel(); } return false; });
+    setFace(0);
+  }
+
+  private void setPanelFocusable(boolean f) {
+    int fl = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS;
+    if (!f) fl |= WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
+    panelLp.flags = fl; panelLp.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING;
+    if (panelAdded) try { wm.updateViewLayout(panel, panelLp); } catch (Exception ignored) {}
+  }
+
+  private void placePanel() {
+    if (!panelAdded) return;
+    DisplayMetrics dm = screen(); int pw = petRoot.getWidth(), sw = dm.widthPixels;
+    int w = Math.max(dp(190), Math.min(dp(260), sw - pw - dp(8))); panelLp.width = w;
+    boolean right = petLp.x + pw / 2 > sw / 2;
+    panelLp.x = right ? Math.max(0, petLp.x - w - dp(2)) : Math.min(sw - w, petLp.x + pw + dp(2));
+    int ph = panel.getHeight() > 0 ? panel.getHeight() : dp(120);
+    panelLp.y = Math.max(dp(24), Math.min(petLp.y + dp(10), dm.heightPixels - ph - dp(40)));
+    try { wm.updateViewLayout(panel, panelLp); } catch (Exception ignored) {}
+  }
+  private void refreshPanel() {
+    boolean any = bubbleBox.getVisibility() == View.VISIBLE || chatRow.getVisibility() == View.VISIBLE || menuBox.getVisibility() == View.VISIBLE;
+    if (any && !panelAdded) { try { wm.addView(panel, panelLp); panelAdded = true; } catch (Exception ignored) {} h.post(this::placePanel); }
+    else if (!any && panelAdded) { try { wm.removeView(panel); } catch (Exception ignored) {} panelAdded = false; }
+    else h.post(this::placePanel);
+  }
+
+  private void say(String text, int faceIdx, long ms) {
+    if (faceIdx >= 0) setFace(faceIdx);
+    bubName.setText(ch.name + (ch.faceNames.length > face ? " · " + ch.faceNames[face] : ""));
+    bubText.setText(text); bubScroll.scrollTo(0, 0);
+    bubbleBox.setVisibility(View.VISIBLE); refreshPanel();
+    h.removeCallbacks(hideBubble); if (ms > 0) h.postDelayed(hideBubble, ms);
+    h.removeCallbacks(faceTick); h.postDelayed(faceTick, 6000);
+  }
+  private void hideBubbleNow() {
+    if (chatRow.getVisibility() == View.VISIBLE || listening || recording) return;
+    bubbleBox.setVisibility(View.GONE); refreshPanel();
+  }
+
+  private void greet() { Chars.Line l = pick(ch.lines); say(l.text, l.face, 3500); }
+  private Chars.Line pick(List<Chars.Line> l) { return l.get(rnd.nextInt(l.size())); }
+
+  // ---------------- gestures ----------------
+  private boolean aiMode() { String m = st.mode(ch); return Store.M_API.equals(m) || Store.M_FREE.equals(m); }
+
+  private void onTap() {
+    menuBox.setVisibility(View.GONE);
+    String m = st.mode(ch);
+    if (Store.M_OPEN.equals(m)) {
+      if (!Launch.installed(this, ch.app)) { say("手机上还没装 " + ch.appName + " App 哦～先去应用商店装一个吧。", -1, 4500); return; }
+      say("帮你打开 " + ch.appName + " 啦～", -1, 2500);
+      if (!Launch.openApp(this, ch.app, st.sp().getBoolean("voiceEntry", true))) say("打不开 " + ch.appName + "…", -1, 3000);
+      return;
+    }
+    if (Store.M_API.equals(m) && !st.hasKey(ch)) { say("还没设置 " + ch.name + " 的 API Key～长按我 → 设置，填好就能聊天啦。", -1, 5000); return; }
+    if (Store.M_FREE.equals(m)) {
+      if (!Store.a11yOn(this) || DriveService.instance == null) { say("免费模式要先开启无障碍服务：长按我 → 设置 → 开启「看板娘·免费模式」。", -1, 5500); return; }
+      if (!Launch.installed(this, ch.app)) { say("手机上还没装 " + ch.appName + " App，免费模式用不了～", -1, 4500); return; }
+    }
+    if (Store.M_NONE.equals(m)) { nextExpression(); return; }
+    openChat(st.micOnTap());
+  }
+
+  private void nextExpression() {
+    Chars.Line l = pick(ch.lines);
+    if (ch.faces > 1) { int f = l.face; if (f == face) f = (face + 1 + rnd.nextInt(ch.faces - 1)) % ch.faces; l = lineFor(f, l); setFace(f); }
+    if (ch.bodies > 1) setBody(body + 1);
+    say(l.text, -1, 4000);
+  }
+  private Chars.Line lineFor(int f, Chars.Line fallback) {
+    List<Chars.Line> c = new ArrayList<>(); for (Chars.Line x : ch.lines) if (x.face == f) c.add(x);
+    return c.isEmpty() ? fallback : pick(c);
+  }
+
+  private void showMenu() {
+    menuBox.removeAllViews(); closeChatSilently();
+    addRow(btn("💬 聊天", v -> { menuBox.setVisibility(View.GONE); onTapChat(); }), btn("👗 换角色", v -> charMenu()));
+    addRow(btn("📏 大小", v -> sizeMenu()), btn("🔄 转一圈", v -> { menuBox.setVisibility(View.GONE); refreshPanel(); spin(); }));
+    addRow(btn("⚙️ 设置", v -> { menuBox.setVisibility(View.GONE); refreshPanel(); startActivity(new Intent(this, SettingsActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }),
+        btn("🙈 隐藏", v -> stopSelf()));
+    addRow(btn("🐞 调试：导出当前界面节点", v -> { menuBox.setVisibility(View.GONE); refreshPanel(); dumpNodes(); }));
+    menuBox.setVisibility(View.VISIBLE); refreshPanel();
+  }
+  private void onTapChat() {
+    String m = st.mode(ch);
+    if (Store.M_API.equals(m) || Store.M_FREE.equals(m)) onTap();
+    else say("现在是「" + (Store.M_OPEN.equals(m) ? "直接打开 App" : "仅桌宠") + "」模式，在 设置 里把 " + ch.name + " 改成 API 或 免费模式 就能在这里聊天～", -1, 5500);
+  }
+  private void addRow(View... vs) {
+    LinearLayout r = new LinearLayout(this); r.setOrientation(LinearLayout.HORIZONTAL);
+    for (View v : vs) { LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1); lp.setMargins(dp(3), dp(3), dp(3), dp(3)); r.addView(v, lp); }
+    menuBox.addView(r);
+  }
+  private void charMenu() {
+    menuBox.removeAllViews();
+    List<View> row = new ArrayList<>();
+    for (Chars.Ch c : Chars.ALL) {
+      row.add(btn(c.name, v -> { switchChar(c); menuBox.setVisibility(View.GONE); refreshPanel(); }));
+      if (row.size() == 2) { addRow(row.toArray(new View[0])); row.clear(); }
+    }
+    if (!row.isEmpty()) addRow(row.toArray(new View[0]));
+    refreshPanel();
+  }
+  private void sizeMenu() {
+    menuBox.removeAllViews();
+    addRow(btn("小", v -> setSize(110)), btn("中", v -> setSize(150)), btn("大", v -> setSize(200)));
+    refreshPanel();
+  }
+  private void setSize(int d) { st.setSize(d); applySize(); menuBox.setVisibility(View.GONE); refreshPanel(); }
+  private void switchChar(Chars.Ch c) {
+    ch = c; st.setChar(c.id); body = 0; setBody(0); setFace(0); schedulePose();
+    h.postDelayed(() -> greet(), 200);
+  }
+  private void spin() {
+    if (ch.turns == 0) { // no turnaround art: just mirror flip
+      pet.animate().scaleX(-1f).setDuration(250).withEndAction(() -> pet.animate().scaleX(1f).setDuration(250).start()).start(); return;
+    }
+    turning = true; final int n = ch.turns * 2 + 1;
+    for (int k = 0; k < n; k++) { final int fr = k % ch.turns; final boolean last = k == n - 1;
+      h.postDelayed(() -> { if (last) { turning = false; setBody(body); } else pet.setImageBitmap(bmp(ch.turn(fr))); }, k * 170L); }
+  }
+  private void dumpNodes() {
+    DriveService d = DriveService.instance;
+    if (d == null) { say("导出节点需要先开启无障碍「看板娘·免费模式」。先打开 ChatGPT/Gemini，再长按我选这个。", -1, 5500); return; }
+    String where = d.dump(); say("已导出当前界面节点到：" + where + "\n把这个文件发给开发者就能帮你修识别～", -1, 7000);
+  }
+
+  // ---------------- chat ----------------
+  private void openChat(boolean startMic) {
+    menuBox.setVisibility(View.GONE); chatRow.setVisibility(View.VISIBLE);
+    if (bubbleBox.getVisibility() != View.VISIBLE) say("我在听～说话或者打字都行。", -1, 0);
+    setPanelFocusable(true); refreshPanel();
+    if (startMic) h.postDelayed(this::startListening, 250);
+  }
+  private void closeChatSilently() { if (chatRow.getVisibility() == View.VISIBLE) { stopListening(); chatRow.setVisibility(View.GONE); setPanelFocusable(false); hideKeyboard(); } }
+  private void closeChat() { closeChatSilently(); h.removeCallbacks(hideBubble); h.postDelayed(hideBubble, 1500); refreshPanel(); }
+  private void hideKeyboard() { try { ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(input.getWindowToken(), 0); } catch (Exception ignored) {} }
+
+  private void sendInput() { String t = input.getText().toString().trim(); if (t.isEmpty()) return; input.setText(""); stopListening(); send(t); }
+
+  private void send(String text) {
+    hideKeyboard(); if (tts != null) tts.stop();
+    final Chars.Ch c = ch; String m = st.mode(c);
+    List<Ai.Msg> hist = history.get(c.id); if (hist == null) { hist = new ArrayList<>(); history.put(c.id, hist); }
+    hist.add(new Ai.Msg("user", text)); while (hist.size() > 10) hist.remove(0);
+    final List<Ai.Msg> snapshot = new ArrayList<>(hist);
+    say("「" + text + "」\n" + c.name + " 思考中…", -1, 0);
+    if (Store.M_FREE.equals(m)) {
+      DriveService d = DriveService.instance;
+      if (d == null) { say("无障碍服务没开启，免费模式用不了。", -1, 5000); return; }
+      String prompt = text;
+      if (!personaSent.contains(c.id)) prompt = "（请扮演「" + c.name + "」——一个可爱的二次元看板娘，用简短口语化的简体中文回答，1~3 句，不要用 Markdown 和列表。）\n" + text;
+      final String fp = prompt;
+      chatRow.setVisibility(View.GONE); setPanelFocusable(false); refreshPanel();
+      d.ask(c.app, fp, st.freeform(), new DriveService.Cb() {
+        @Override public void progress(String s) { say("「" + text + "」\n" + s, -1, 0); }
+        @Override public void done(String reply) { personaSent.add(c.id); Ai.Reply r = Ai.parse(reply, c); r.face = -1; r.pose = -1; addAssistant(c, r.text); applyReply(c, r); }
+        @Override public void fail(String msg) { say("😣 " + msg, -1, 8000); }
+      });
+      return;
+    }
+    io.execute(() -> {
+      try { Ai.Reply r = Ai.chat(st, c, snapshot); h.post(() -> { addAssistant(c, r.text); applyReply(c, r); }); }
+      catch (final Exception e) { h.post(() -> say("😣 连不上 AI：" + friendly(e), -1, 8000)); }
+    });
+  }
+  private String friendly(Exception e) {
+    String m = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+    if (e instanceof java.net.UnknownHostException) return "网络不通或域名无法解析（国内可能需要代理或中转地址）";
+    if (e instanceof java.net.SocketTimeoutException) return "请求超时，稍后再试";
+    return m;
+  }
+  private void addAssistant(Chars.Ch c, String t) { List<Ai.Msg> hl = history.get(c.id); if (hl != null) { hl.add(new Ai.Msg("assistant", t)); while (hl.size() > 10) hl.remove(0); } }
+  private void applyReply(Chars.Ch c, Ai.Reply r) {
+    if (c != ch) return;
+    if (r.pose >= 0) setBody(r.pose);
+    if (r.face < 0 && ch.faces > 1) r.face = rnd.nextInt(ch.faces);
+    say(r.text, r.face, Math.max(7000, r.text.length() * 260L));
+    if (st.tts() && ttsReady) tts.speak(r.text.replaceAll("[\\p{So}\\p{Cn}]", ""), TextToSpeech.QUEUE_FLUSH, null, "r");
+  }
+
+  // ---------------- voice ----------------
+  private void toggleMic() { if (listening) stopListening(); else if (recording) stopRecording(true); else startListening(); }
+  private boolean micGranted() { return Build.VERSION.SDK_INT < 23 || checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED; }
+
+  private void startListening() {
+    if (!micGranted()) {
+      say("需要麦克风权限才能听你说话～我打开 App，点「允许麦克风」就好（也可以直接打字）。", -1, 6000);
+      startActivity(new Intent(this, MainActivity.class).putExtra("askMic", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return;
+    }
+    if (tts != null) tts.stop();
+    if (!srBroken && SpeechRecognizer.isRecognitionAvailable(this)) {
+      try {
+        if (sr == null) { sr = SpeechRecognizer.createSpeechRecognizer(this); sr.setRecognitionListener(listener); }
+        Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "zh-CN"); i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
+        sr.startListening(i); listening = true; mic.setText("⏹"); say("🎤 在听…说完会自动发送", -1, 0); return;
+      } catch (Exception e) { srBroken = true; }
+    }
+    startRecording();
+  }
+  private void stopListening() { if (listening && sr != null) { try { sr.stopListening(); } catch (Exception ignored) {} } listening = false; mic.setText("🎤"); }
+
+  private final RecognitionListener listener = new RecognitionListener() {
+    @Override public void onReadyForSpeech(Bundle b) {} @Override public void onBeginningOfSpeech() {} @Override public void onRmsChanged(float v) {}
+    @Override public void onBufferReceived(byte[] b) {} @Override public void onEndOfSpeech() {} @Override public void onEvent(int t, Bundle b) {}
+    @Override public void onPartialResults(Bundle b) { ArrayList<String> r = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION); if (r != null && !r.isEmpty()) input.setText(r.get(0)); }
+    @Override public void onResults(Bundle b) {
+      listening = false; mic.setText("🎤");
+      ArrayList<String> r = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+      String t = r == null || r.isEmpty() ? "" : r.get(0).trim();
+      if (t.isEmpty()) say("没听清～再点 🎤 说一次，或者打字。", -1, 0); else { input.setText(""); send(t); }
+    }
+    @Override public void onError(int e) {
+      listening = false; mic.setText("🎤");
+      if (e == SpeechRecognizer.ERROR_NO_MATCH || e == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) { say("没听清～再点 🎤 说一次，或者打字。", -1, 0); return; }
+      if (e == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) { say("麦克风权限没开～", -1, 4000); return; }
+      srBroken = true; // vendor / no Google speech: fall back to recording + transcription with the user's key
+      startRecording();
+    }
+  };
+
+  private Chars.Ch sttConfig() {
+    if (st.hasKey(ch) && !Chars.P_ANTHROPIC.equals(st.provider(ch))) return ch;
+    for (Chars.Ch c : Chars.ALL) if (st.hasKey(c) && !Chars.P_ANTHROPIC.equals(st.provider(c))) return c;
+    return null;
+  }
+  private void startRecording() {
+    if (sttConfig() == null) { say("这台手机没有可用的系统语音识别～请直接打字；或在 设置 里给任一角色填 OpenAI / Gemini Key，用来把语音转成文字。", -1, 0); return; }
+    try {
+      recFile = new File(getCacheDir(), "voice.m4a");
+      rec = Build.VERSION.SDK_INT >= 31 ? new MediaRecorder(this) : new MediaRecorder();
+      rec.setAudioSource(MediaRecorder.AudioSource.MIC); rec.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4);
+      rec.setAudioEncoder(MediaRecorder.AudioEncoder.AAC); rec.setAudioSamplingRate(16000); rec.setAudioChannels(1); rec.setAudioEncodingBitRate(48000);
+      rec.setOutputFile(recFile.getAbsolutePath()); rec.prepare(); rec.start();
+      recording = true; mic.setText("⏹"); say("🎙 录音中…说完点 ⏹（最长 30 秒）", -1, 0); h.postDelayed(recLimit, 30000);
+    } catch (Exception e) { recording = false; say("录音失败：" + e.getMessage() + "，请打字吧～", -1, 6000); }
+  }
+  private void stopRecording(boolean transcribe) {
+    h.removeCallbacks(recLimit); recording = false; mic.setText("🎤");
+    try { rec.stop(); } catch (Exception e) { transcribe = false; } try { rec.release(); } catch (Exception ignored) {} rec = null;
+    if (!transcribe) { say("没录到声音～再试一次或打字。", -1, 0); return; }
+    final Chars.Ch c = sttConfig(); if (c == null) return;
+    say("正在把语音转成文字…", -1, 0);
+    io.execute(() -> {
+      try { String t = Ai.transcribe(st, c, recFile); h.post(() -> { if (t.isEmpty()) say("没听清～再试一次或打字。", -1, 0); else send(t); }); }
+      catch (Exception e) { h.post(() -> say("😣 语音转文字失败：" + friendly(e), -1, 7000)); }
+    });
+  }
+}

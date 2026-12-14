@@ -1,0 +1,79 @@
+package com.iorzn.kanban;
+
+import android.Manifest;
+import android.app.Activity;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.graphics.BitmapFactory;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.provider.Settings;
+import android.widget.Button;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.io.InputStream;
+
+public class MainActivity extends Activity {
+  private TextView status; private Button bOverlay, bNotif, bMic, bA11y;
+
+  @Override protected void onCreate(Bundle b) {
+    super.onCreate(b);
+    if (Build.VERSION.SDK_INT >= 21) getWindow().setStatusBarColor(0xFFF6F4FF);
+    ScrollView sv = new ScrollView(this); sv.setBackgroundColor(0xFFF6F4FF);
+    LinearLayout l = new LinearLayout(this); l.setOrientation(LinearLayout.VERTICAL); int p = Ui.dp(this, 20); l.setPadding(p, p, p, p); sv.addView(l);
+    ImageView iv = new ImageView(this);
+    try (InputStream in = getAssets().open("c/gpt_b0.webp")) { iv.setImageBitmap(BitmapFactory.decodeStream(in)); } catch (Exception ignored) {}
+    iv.setAdjustViewBounds(true); l.addView(iv, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 200)));
+    l.addView(Ui.title(this, "看板娘 · 桌面宠物"));
+    l.addView(Ui.p(this, "博客 blog.iorzn.com 的看板娘们（GPT 娘、Gemini 娘、Grok 娘、Claude 娘、大肥鱼）搬到手机桌面上啦。\n\n• 拖动她到任意位置，松手会自动贴边\n• 单击：和她聊天（语音或打字）/ 或直接打开对应 App\n• 双击：换表情和姿势\n• 长按：菜单（聊天、换角色、大小、转一圈、设置、隐藏）"));
+    l.addView(Ui.h2(this, "第一步：授权"));
+    bOverlay = Ui.btn(this, "", v -> startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName()))), false); l.addView(bOverlay);
+    bNotif = Ui.btn(this, "", v -> { if (Build.VERSION.SDK_INT >= 33) requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 2); }, false); l.addView(bNotif);
+    bMic = Ui.btn(this, "", v -> askMic(), false); l.addView(bMic);
+    bA11y = Ui.btn(this, "", v -> startActivity(new Intent(this, SettingsActivity.class).putExtra("a11y", true)), false); l.addView(bA11y);
+    l.addView(Ui.h2(this, "第二步：启动"));
+    l.addView(Ui.btn(this, "▶ 启动桌宠", v -> start(), true));
+    l.addView(Ui.btn(this, "■ 停止", v -> { stopService(new Intent(this, PetService.class)); refresh(); }, false));
+    l.addView(Ui.btn(this, "⚙️ 设置（聊天方式 / API Key / 语音）", v -> startActivity(new Intent(this, SettingsActivity.class)), false));
+    status = Ui.p(this, ""); l.addView(status);
+    l.addView(Ui.h2(this, "小米 / 华为 / OPPO / vivo 用户注意"));
+    l.addView(Ui.p(this, "国产系统常会在后台杀掉桌宠，或默认不让显示悬浮窗：\n• 小米/红米（MIUI/HyperOS）：设置 → 应用设置 → 看板娘 → 权限 → 打开「显示悬浮窗」「后台弹出界面」；省电策略选「无限制」；最近任务里下拉锁定。\n• 华为/荣耀（HarmonyOS/MagicOS）：设置 → 应用 → 看板娘 → 悬浮窗 打开；应用启动管理 → 关闭自动管理，打开「允许后台活动」。\n• OPPO/一加/realme（ColorOS）：设置 → 应用管理 → 看板娘 → 悬浮窗、耗电管理 → 允许后台运行。\n• vivo/iQOO（OriginOS）：i管家 → 应用管理 → 权限 → 悬浮窗；后台高耗电 → 允许。"));
+    TextView ver = Ui.p(this, "\n版本 1.0.0 · 开源：github.com/dsf-df/kanban-musume-pet"); l.addView(ver);
+    setContentView(sv);
+    if (getIntent().getBooleanExtra("askMic", false)) askMic();
+  }
+  private void askMic() { if (Build.VERSION.SDK_INT >= 23) requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 3); }
+  @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); if (i.getBooleanExtra("askMic", false)) askMic(); }
+  @Override protected void onResume() { super.onResume(); refresh(); }
+  @Override public void onRequestPermissionsResult(int r, String[] p, int[] g) {
+    refresh();
+    if (r == 3 && g.length > 0 && g[0] == PackageManager.PERMISSION_GRANTED && PetService.running) {
+      Intent i = new Intent(this, PetService.class).setAction(PetService.ACTION_REFRESH);
+      if (Build.VERSION.SDK_INT >= 26) startForegroundService(i); else startService(i);
+      Toast.makeText(this, "麦克风已允许，回到桌面点她就能说话啦", Toast.LENGTH_SHORT).show();
+    }
+  }
+  private boolean overlayOk() { return Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this); }
+  private void refresh() {
+    bOverlay.setText((overlayOk() ? "✅ " : "① ") + "允许「显示在其他应用上层」（悬浮窗，必需）");
+    boolean n = Build.VERSION.SDK_INT < 33 || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED;
+    bNotif.setText((n ? "✅ " : "② ") + "允许通知（用来显示常驻通知和「停止」按钮）");
+    boolean m = Build.VERSION.SDK_INT < 23 || checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
+    bMic.setText((m ? "✅ " : "③ ") + "允许麦克风（可选，用来语音聊天）");
+    bA11y.setText((Store.a11yOn(this) ? "✅ " : "④ ") + "开启无障碍「免费模式」（可选，实验功能）");
+    status.setText(PetService.running ? "状态：桌宠运行中 ✨" : "状态：未启动");
+  }
+  private void start() {
+    if (!overlayOk()) { Toast.makeText(this, "请先允许「显示在其他应用上层」", Toast.LENGTH_LONG).show();
+      startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName()))); return; }
+    Intent i = new Intent(this, PetService.class);
+    if (Build.VERSION.SDK_INT >= 26) startForegroundService(i); else startService(i);
+    status.postDelayed(this::refresh, 500);
+    Toast.makeText(this, "看板娘出现啦～回桌面看看", Toast.LENGTH_SHORT).show();
+  }
+}

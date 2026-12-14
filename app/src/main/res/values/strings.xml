@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="a11y_desc">看板娘「免费模式（模拟操作）」：开启后，你在桌宠里发出的消息会由本服务替你打开 ChatGPT / Gemini / Grok / Claude 等官方 App，自动填入文字、点发送，读取回复后带回桌宠气泡。本服务只在你主动发消息时操作这些 App，另外会记录当前前台 App 的包名以便完成后切回。不会读取或上传其他 App 的内容，所有数据只在本机处理。这是实验功能，对方 App 更新界面后可能失效，也可能违反其使用条款，请自行判断。</string>
+</resources>

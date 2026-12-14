@@ -1,0 +1,35 @@
+plugins { id 'com.android.application' }
+def ks = new Properties()
+def ksf = rootProject.file('keystore.properties') // storeFile/storePassword/keyAlias/keyPassword, not committed
+if (ksf.exists()) ks.load(new FileInputStream(ksf))
+android {
+  namespace 'com.iorzn.kanban'
+  compileSdk 34
+  defaultConfig {
+    applicationId 'com.iorzn.kanban'
+    minSdk 24
+    targetSdk 34
+    versionCode 1
+    versionName '1.0.0'
+  }
+  signingConfigs {
+    release {
+      if (ksf.exists()) {
+        storeFile file(ks.getProperty('storeFile'))
+        storePassword ks.getProperty('storePassword')
+        keyAlias ks.getProperty('keyAlias', 'kanban')
+        keyPassword ks.getProperty('keyPassword')
+      }
+    }
+  }
+  buildTypes {
+    release {
+      minifyEnabled true
+      shrinkResources true
+      proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+      if (ksf.exists()) signingConfig signingConfigs.release
+    }
+  }
+  compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
+  lint { abortOnError false; checkReleaseBuilds false }
+}
