@@ -4,7 +4,7 @@ import java.util.ArrayDeque;
 
 /** Pure-Java shake detector for a drag: counts quick back-and-forth direction reversals (each at least minSeg px long) inside a time window. */
 public final class ShakeCore {
-  public static final long WINDOW_MS = 1200; public static final int NEED = 3;
+  public static final long WINDOW_MS = 1200; public static final int NEED = 2;
   private final float minSeg;
   private final ArrayDeque<Long> rev = new ArrayDeque<>();
   private final float[] ext = new float[2], dir = new float[2]; private final boolean[] has = new boolean[2];

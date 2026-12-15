@@ -64,6 +64,8 @@ public final class Store {
   }
   public String key(Chars.Ch c) { String s = sp.getString("key_" + c.id, ""); return s.isEmpty() ? "" : dec(s); }
   public boolean hasKey(Chars.Ch c) { return !sp.getString("key_" + c.id, "").isEmpty(); }
+  /** v1.6.4: can chat through the API: has a key, or uses a local http (LAN / Ollama) OpenAI-compatible endpoint that needs none. */
+  public boolean apiReady(Chars.Ch c) { return hasKey(c) || Chars.P_OPENAI.equals(provider(c)) && ApiPresets.localNoKey(base(c)); }
 
   public static boolean a11yOn(Context c) {
     try {
@@ -151,7 +153,7 @@ public final class Store {
   }
   public boolean agVision() { return !AG_MUSE_APP.equals(agProv()) && sp.getBoolean("ag_vision", true); }
   public String agKey() { String s = sp.getString("agkey_" + agProv(), ""); return s.isEmpty() ? "" : dec(s); }
-  public boolean agHasKey() { return AG_MUSE_APP.equals(agProv()) || !sp.getString("agkey_" + agProv(), "").isEmpty(); }
+  public boolean agHasKey() { return AG_MUSE_APP.equals(agProv()) || !sp.getString("agkey_" + agProv(), "").isEmpty() || !AG_MUSE_APP.equals(agProv()) && ApiPresets.localNoKey(agBase()); }
   public void saveAgent(String prov, String base, String model, boolean vision, String key) {
     SharedPreferences.Editor e = sp.edit().putString("ag_prov", prov).putString("ag_base", base).putString("ag_model", model).putBoolean("ag_vision", vision);
     if (key != null) e.putString("agkey_" + prov, key.isEmpty() ? "" : enc(key));

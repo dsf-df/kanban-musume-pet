@@ -84,6 +84,23 @@ public final class Ai {
     return rp;
   }
 
+  /** v1.6.4: which transcription model an OpenAI-compatible base supports (null = not usable for speech-to-text). */
+  public static String sttModel(String base) {
+    String b = base == null ? "" : base.toLowerCase(java.util.Locale.US);
+    if (b.contains("siliconflow")) return "FunAudioLLM/SenseVoiceSmall";
+    if (b.contains("groq.com")) return "whisper-large-v3-turbo";
+    if (b.contains("api.openai.com") || b.isEmpty()) return "whisper-1";
+    if (b.contains("openrouter") || b.contains("github.ai") || b.contains(":11434") || ApiPresets.localNoKey(b)) return null;
+    return "whisper-1"; // other OpenAI-compatible relays: try the standard model
+  }
+  public static boolean sttCapable(Store st, Chars.Ch c) {
+    if (!st.hasKey(c)) return false;
+    String p = st.provider(c);
+    if (Chars.P_ANTHROPIC.equals(p)) return false;
+    if (Chars.P_GEMINI.equals(p)) return true;
+    return sttModel(st.base(c)) != null;
+  }
+
   /** Speech-to-text using the user's own key: OpenAI-compatible /audio/transcriptions or Gemini inline audio. */
   public static String transcribe(Store st, Chars.Ch c, File audio) throws Exception {
     String prov = st.provider(c), base = trimSlash(st.base(c)), key = st.key(c);
@@ -101,10 +118,10 @@ public final class Ai {
     String boundary = "----kanban" + System.currentTimeMillis();
     HttpURLConnection h = (HttpURLConnection) new URL(base + "/audio/transcriptions").openConnection();
     h.setConnectTimeout(20000); h.setReadTimeout(60000); h.setDoOutput(true); h.setRequestMethod("POST");
-    h.setRequestProperty("Authorization", "Bearer " + key);
+    if (key != null && !key.trim().isEmpty()) h.setRequestProperty("Authorization", "Bearer " + key);
     h.setRequestProperty("Content-Type", "multipart/form-data; boundary=" + boundary);
     try (OutputStream os = h.getOutputStream()) {
-      String head = "--" + boundary + "\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\nwhisper-1\r\n"
+      String head = "--" + boundary + "\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\n" + sttModel(base) + "\r\n"
           + "--" + boundary + "\r\nContent-Disposition: form-data; name=\"language\"\r\n\r\nzh\r\n"
           + "--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"voice.m4a\"\r\nContent-Type: audio/mp4\r\n\r\n";
       os.write(head.getBytes(StandardCharsets.UTF_8));
@@ -118,7 +135,7 @@ public final class Ai {
     HttpURLConnection h = (HttpURLConnection) new URL(url).openConnection();
     h.setConnectTimeout(20000); h.setReadTimeout(90000); h.setDoOutput(true); h.setRequestMethod("POST");
     h.setRequestProperty("Content-Type", "application/json; charset=utf-8");
-    for (int i = 0; i + 1 < headers.length; i += 2) h.setRequestProperty(headers[i], headers[i + 1]);
+    for (int i = 0; i + 1 < headers.length; i += 2) { if ("Authorization".equals(headers[i]) && "Bearer".equals(headers[i + 1].trim())) continue; h.setRequestProperty(headers[i], headers[i + 1]); } // v1.6.4: no key (local Ollama) -> no Authorization header
     try (OutputStream os = h.getOutputStream()) { os.write(body.toString().getBytes(StandardCharsets.UTF_8)); }
     return new JSONObject(readResp(h));
   }

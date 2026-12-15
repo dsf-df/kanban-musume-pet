@@ -476,7 +476,7 @@ public class PetService extends Service {
       return null;
     }
     if (Store.M_API.equals(m)) {
-      if (st.hasKey(c) || chatCfg(c) != null) return null;
+      if (st.apiReady(c) || chatCfg(c) != null) return null;
       return new Problem("「API」模式还没填 API Key。", "去填 Key", () -> go(new Intent(this, SettingsActivity.class)));
     }
     return new Problem("现在是「仅桌宠」模式，不聊天。", "改成免费模式并聊天", () -> { st.setMode(c.id, Store.M_FREE); startChat(); });
@@ -534,26 +534,35 @@ public class PetService extends Service {
   // ---------------- 晃动：振动 + 头晕 ----------------
   private ShakeCore shake; private boolean shaking = false, shakeHadVib = false; private long lastPulse = 0; private String lastDizzy = null;
   private final Runnable shakeEnd = this::shakeEndNow;
+  /** v1.6.4: only the in-app switch and "Do Not Disturb: total silence" block vibration (silent mode / touch-feedback off no longer do). */
   private boolean vibAllowed() {
     if (!st.sp().getBoolean("shake_vib", true)) return false;
     try {
-      AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE); if (am != null && am.getRingerMode() == AudioManager.RINGER_MODE_SILENT) return false; // 静音 / 勿扰：不振动
-      if (android.provider.Settings.System.getInt(getContentResolver(), android.provider.Settings.System.HAPTIC_FEEDBACK_ENABLED, 1) == 0) return false; // 系统关了触感反馈
+      android.app.NotificationManager nm = (android.app.NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+      if (nm != null && Build.VERSION.SDK_INT >= 23 && nm.getCurrentInterruptionFilter() == android.app.NotificationManager.INTERRUPTION_FILTER_NONE) return false;
     } catch (Exception ignored) {}
     return true;
   }
+  /** Strong pulse that ROMs don't treat as touch feedback. */
   @SuppressWarnings("deprecation")
-  private void pulse() {
-    long now = System.currentTimeMillis(); if (now - lastPulse < 80) return; lastPulse = now;
+  static void vibrateStrong(android.content.Context c, long ms) {
     try {
-      Vibrator v = (Vibrator) getSystemService(VIBRATOR_SERVICE); if (v == null || !v.hasVibrator() || !vibAllowed()) return;
-      if (Build.VERSION.SDK_INT >= 26) v.vibrate(VibrationEffect.createOneShot(30, 110), new android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_ASSISTANCE_SONIFICATION).setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
-      else v.vibrate(30);
-      shakeHadVib = true;
-    } catch (Exception ignored) {}
+      Vibrator v = (Vibrator) c.getSystemService(VIBRATOR_SERVICE); if (v == null || !v.hasVibrator()) return;
+      if (Build.VERSION.SDK_INT >= 33) v.vibrate(VibrationEffect.createOneShot(ms, 255), new android.os.VibrationAttributes.Builder().setUsage(android.os.VibrationAttributes.USAGE_ALARM).build());
+      else if (Build.VERSION.SDK_INT >= 26) v.vibrate(VibrationEffect.createOneShot(ms, 255), new android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_ALARM).setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
+      else v.vibrate(ms);
+    } catch (Exception e) {
+      try { Vibrator v = (Vibrator) c.getSystemService(VIBRATOR_SERVICE); if (v != null && Build.VERSION.SDK_INT >= 26) v.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE)); } catch (Exception ignored) {}
+    }
+  }
+  private void pulse() {
+    long now = System.currentTimeMillis(); if (now - lastPulse < 110) return; lastPulse = now;
+    if (!vibAllowed()) return;
+    vibrateStrong(this, 70);
+    shakeHadVib = true;
   }
   private void shakeFeed(MotionEvent e) {
-    if (shake == null) shake = new ShakeCore(dp(22));
+    if (shake == null) shake = new ShakeCore(dp(12));
     if (shake.feed(e.getRawX(), e.getRawY(), System.currentTimeMillis())) { shaking = true; pulse(); h.removeCallbacks(shakeEnd); h.postDelayed(shakeEnd, 700); }
   }
   private void shakeEndNow() {
@@ -569,7 +578,7 @@ public class PetService extends Service {
 
   // ---------------- 按住 3 秒：语音聊天 ----------------
   /** The character whose API settings / key chat will use: her own, else the first one that has a key. */
-  private Chars.Ch chatCfg(Chars.Ch c) { if (st.hasKey(c)) return c; for (Chars.Ch x : Chars.ALL) if (st.hasKey(x)) return x; return null; }
+  private Chars.Ch chatCfg(Chars.Ch c) { if (st.apiReady(c)) return c; for (Chars.Ch x : Chars.ALL) if (st.hasKey(x)) return x; return null; }
   private void startVoiceChat() {
     reactUntil = System.currentTimeMillis() + 15000;
     if (listening || recording) { toggleMic(); return; }
@@ -987,13 +996,14 @@ public class PetService extends Service {
     }
   };
 
+  /** First configured key that can turn speech into text: this character first, then any other (Gemini, OpenAI, SiliconFlow, Groq, compatible relays). */
   private Chars.Ch sttConfig() {
-    if (st.hasKey(ch) && !Chars.P_ANTHROPIC.equals(st.provider(ch))) return ch;
-    for (Chars.Ch c : Chars.ALL) if (st.hasKey(c) && !Chars.P_ANTHROPIC.equals(st.provider(c))) return c;
+    if (Ai.sttCapable(st, ch)) return ch;
+    for (Chars.Ch c : Chars.ALL) if (Ai.sttCapable(st, c)) return c;
     return null;
   }
   private void startRecording() {
-    if (sttConfig() == null) { say("这台手机没有可用的系统语音识别～请直接打字；或在 设置 里给任一角色填 OpenAI / Gemini Key，用来把语音转成文字。", -1, 0); return; }
+    if (sttConfig() == null) { sayAction("这台手机没有可用的系统语音识别～可以先打字；点 设置 → 一键设置 接入免费 AI 即可语音聊天。", "✨ 去一键设置", () -> go(new Intent(this, SetupWizardActivity.class))); return; }
     try {
       recFile = new File(getCacheDir(), "voice.m4a");
       rec = Build.VERSION.SDK_INT >= 31 ? new MediaRecorder(this) : new MediaRecorder();

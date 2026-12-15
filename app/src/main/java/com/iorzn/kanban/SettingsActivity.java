@@ -9,6 +9,7 @@ import android.provider.Settings;
 import android.text.InputType;
 import android.view.View;
 import android.widget.AdapterView;
+import android.widget.Button;
 import android.widget.ArrayAdapter;
 import android.widget.EditText;
 import android.widget.LinearLayout;
@@ -112,6 +113,7 @@ public class SettingsActivity extends Activity {
     l.addView(Ui.btn(this, "☑️ 选择参与轮换的角色（不选 = 全部）", v -> pickPool(), false));
 
     l.addView(sw("晃动振动：按住她来回晃几下，手机会振动，松手后她会头晕（系统静音或关了触感反馈时不振动）", "shake_vib", true));
+    l.addView(Ui.btn(this, "📳 测试振动", v -> { PetService.vibrateStrong(this, 300); toast("如果手机没振动，请检查系统的振动设置或勿扰模式"); }, false));
     } else if ("lock".equals(page)) {
     l.addView(Ui.h2(this, "🔒 锁屏显示（默认关闭）"));
     Switch swWall = sw("锁屏壁纸换成看板娘，定时轮换", "lock_wall", false);
@@ -219,6 +221,7 @@ public class SettingsActivity extends Activity {
     } else {
       page = "home"; buildHome();
     }
+    tidy();
     afterBuild();
   }
 
@@ -242,6 +245,8 @@ public class SettingsActivity extends Activity {
   private void buildHome() {
     catSubs.clear(); permStates.clear();
     content.addView(Ui.title(this, "设置"));
+    android.widget.Button wiz = Ui.btn(this, "✨ 一键设置", v -> startActivity(new Intent(this, SetupWizardActivity.class)), true); wiz.setTextSize(18); content.addView(wiz);
+    content.addView(Ui.p(this, "第一次用？点上面的按钮，一步一步帮你设置好。"));
     content.addView(Ui.p(this, "常用权限"));
     LinearLayout a = row(content, "♿ 无障碍权限", "", 0xFFFFFFFF, this::openA11ySettings); permStates.add((TextView) ((LinearLayout) a.getChildAt(0)).getChildAt(1));
     restrictedHint = Ui.p(this, "Android 13+ 如果打开时提示「受限设置」：先到 设置 → 应用 → 看板娘 → 右上角 ⋮ →「允许受限制的设置」，再回来开启。"); restrictedHint.setTextColor(0xFFb06000); content.addView(restrictedHint);
@@ -284,6 +289,15 @@ public class SettingsActivity extends Activity {
   /** Leaving a sub-page keeps what was typed but not saved yet (API settings need their own 保存 button, as before). */
   private void leavePage() {
     if (etMusePkg != null) st.setMusePkg(etMusePkg.getText().toString());
+    // v1.6.4: leaving 聊天与语音 keeps what was chosen / pasted (including a pasted key), so beginners don't lose it
+    if (spMode != null && cur != null && etKey != null) {
+      try {
+        String m = modeIds.get(Math.max(0, spMode.getSelectedItemPosition())); st.setMode(cur.id, m);
+        if (!targetIds.isEmpty()) { String t0 = targetIds.get(Math.max(0, Math.min(targetIds.size() - 1, spTarget.getSelectedItemPosition()))); if ("auto".equals(t0)) st.sp().edit().remove("target_" + cur.id).apply(); else st.setTarget(cur.id, t0); }
+        String k = etKey.getText().toString().trim();
+        st.saveApi(cur.id, PROV_IDS[spProv.getSelectedItemPosition()], etBase.getText().toString().trim(), etModel.getText().toString().trim(), k.isEmpty() ? null : k);
+      } catch (Exception ignored) {}
+    }
     if (etMcpPort != null && applyMcpFields()) restartMcp();
   }
   private void showPage(String id) { leavePage(); page = id; buildUi(); refreshAll(); }
@@ -462,19 +476,19 @@ public class SettingsActivity extends Activity {
   private void load() {
     if (spMode == null || cur == null) return;
     modeIds.clear(); List<String> labels = new ArrayList<>();
-    modeIds.add(Store.M_OPEN); labels.add("直接打开 App（App 入口在长按菜单，聊天走免费模式）"); modeIds.add(Store.M_FREE); labels.add("免费模式（模拟操作 App）");
+    modeIds.add(Store.M_OPEN); labels.add("默认（不用设置）"); modeIds.add(Store.M_FREE); labels.add("免费模式（借用官方 App）");
     targetIds.clear(); List<String> tl = new ArrayList<>();
     targetIds.add("auto"); tl.add("自动（推荐）：用她自己的 App，没装就用手机上已有的其它 AI App");
     if (!cur.app.isEmpty()) { targetIds.add("own"); tl.add(cur.appName + "（" + cur.app + "）"); }
     targetIds.add("muse"); tl.add("Muse App（Meta，" + st.musePkg() + "）");
     spTarget.setAdapter(adapter(tl)); spTarget.setSelection(st.sp().contains("target_" + cur.id) ? Math.max(0, targetIds.indexOf(st.target(cur))) : 0);
-    modeIds.add(Store.M_API); labels.add("API（自己的 Key）"); modeIds.add(Store.M_NONE); labels.add("仅桌宠（不聊天）");
+    modeIds.add(Store.M_API); labels.add("接入 AI（免费接口 / 自己的 Key）"); modeIds.add(Store.M_NONE); labels.add("只当桌宠（不聊天）");
     spMode.setAdapter(adapter(labels));
     int mi = modeIds.indexOf(st.mode(cur)); spMode.setSelection(Math.max(0, mi));
     String prov = st.provider(cur); int pi = 0; for (int i = 0; i < PROV_IDS.length; i++) if (PROV_IDS[i].equals(prov)) pi = i;
     spProv.setSelection(pi); etBase.setText(st.rawBase(cur)); etModel.setText(st.rawModel(cur)); etKey.setText("");
     keyState.setText(st.hasKey(cur) ? "✅ 已保存 Key（留空保存则保持不变）" : "还没有 Key");
-    hints(); updateModeUi();
+    hints(); updateModeUi(); syncPresetSelection();
   }
   private void hints() {
     String p = PROV_IDS[spProv.getSelectedItemPosition()];
@@ -489,10 +503,9 @@ public class SettingsActivity extends Activity {
     spTarget.setVisibility(appMode ? View.VISIBLE : View.GONE); targetLabel.setVisibility(appMode ? View.VISIBLE : View.GONE);
     String tid = targetIds.get(Math.max(0, Math.min(targetIds.size() - 1, spTarget.getSelectedItemPosition())));
     String tp = "muse".equals(tid) ? st.musePkg() : "auto".equals(tid) ? st.appPkg(cur) : cur.app, tn = "muse".equals(tid) ? "Muse" : "auto".equals(tid) ? st.appName(cur) : cur.appName;
-    if (Store.M_OPEN.equals(m)) help = (Launch.installed(this, tp) ? "" : "⚠️ 没检测到 " + tn + " App。") + "单击她是调戏（随机反应加一句台词），不会打开 App；长按菜单 → 📱 打开 " + tn + " 才打开。聊天（菜单 💬 / 按住 3 秒语音）会自动用免费模式回答：需要开启无障碍，并装好登录任意一个 AI App。";
-    else if (Store.M_FREE.equals(m)) help = (Launch.installed(this, tp) ? "" : "⚠️ 没检测到 " + tn + " App。") + (Store.a11yOn(this) ? "无障碍已开启。长按她 → 💬 聊天，说话或打字，她会去 " + tn + " 里帮你问。按住 3 秒语音聊天。" : "⚠️ 还没开启无障碍服务，见下方说明。") + ("muse".equals(tid) ? "\nMuse App 的界面识别是按通用规则猜的，失败时用下方「🐞 调试」导出节点发给开发者。" : "");
-    else if (Store.M_API.equals(m)) help = "长按她 → 💬 聊天，说话或打字，直接调用 API 回复，AI 会自己挑表情和姿势。单击调戏，按住 3 秒语音聊天。";
-    else help = "仅桌宠：单击调戏，双击换表情说台词，不聊天（想聊天请改成免费模式）。";
+    if (Store.M_OPEN.equals(m) || Store.M_FREE.equals(m)) help = (Launch.installed(this, tp) ? "" : "⚠️ 没检测到 " + tn + "。") + (Store.a11yOn(this) ? "免费聊天，需要装好并登录一个 AI App。" : "免费聊天，需要先开启无障碍。");
+    else if (Store.M_API.equals(m)) help = "用下面选的 AI 来聊天。";
+    else help = "只当桌宠，不聊天。";
     modeHelp.setText(help);
   }
   private void save() {
@@ -616,4 +629,162 @@ public class SettingsActivity extends Activity {
       startActivity(Intent.createChooser(i, "分享节点文件"));
     } catch (Exception e) { toast("还没有导出过节点"); }
   }
+
+  // ================= v1.6.4: beginner-friendly tidy-up + free API presets =================
+  private LinearLayout adv;
+  private Spinner spPreset, spAgPreset; private TextView presetHint, agPresetHint; private Button presetKeyBtn, agPresetKeyBtn;
+  private boolean presetSync = false; private final List<ApiPresets.P> chatPresets = ApiPresets.forChat(), agentPresets = ApiPresets.forAgent();
+
+  private static String txt(View v) {
+    if (v instanceof TextView) return ((TextView) v).getText().toString();
+    if (v instanceof LinearLayout) { StringBuilder sb = new StringBuilder(); LinearLayout g = (LinearLayout) v; for (int i = 0; i < g.getChildCount(); i++) sb.append(txt(g.getChildAt(i))).append(' '); return sb.toString(); }
+    return "";
+  }
+  private static boolean starts(View v, String... ps) { String t = txt(v); for (String p : ps) if (t.startsWith(p)) return true; return false; }
+  private static void setText(View v, String s) { if (v instanceof TextView) ((TextView) v).setText(s); }
+  private LinearLayout detach(LinearLayout parent, View v) { parent.removeView(v); return parent; }
+  private void moveToAdv(LinearLayout parent, View v) { parent.removeView(v); adv.addView(v); }
+
+  private void tidy() {
+    if ("home".equals(page) || adv != null) return;
+    adv = new LinearLayout(this); adv.setOrientation(LinearLayout.VERTICAL); adv.setVisibility(View.GONE);
+    final Button tg = Ui.btn(this, "▸ 高级设置", null, false);
+    tg.setOnClickListener(v -> { boolean open = adv.getVisibility() != View.VISIBLE; adv.setVisibility(open ? View.VISIBLE : View.GONE); tg.setText(open ? "▾ 高级设置" : "▸ 高级设置"); });
+    List<View> kids = new ArrayList<>(); for (int i = 1; i < content.getChildCount(); i++) kids.add(content.getChildAt(i)); // skip header
+    if ("chat".equals(page)) tidyChat(kids);
+    else if ("chars".equals(page)) { for (View v : kids) if (starts(v, "自动轮换姿势")) moveToAdv(content, v); else if (starts(v, "大小（")) setText(v, "大小"); }
+    else if ("interact".equals(page)) {
+      for (View v : kids) {
+        if (starts(v, "☑️ 选择参与轮换")) moveToAdv(content, v);
+        else if (starts(v, "🔀 随机轮换")) content.removeView(v);
+        else if (starts(v, "随机轮换表情和动作")) setText(v, "随机换表情和动作");
+        else if (starts(v, "随机换角色")) setText(v, "随机换角色");
+        else if (starts(v, "晃动振动")) setText(v, "晃动振动");
+      }
+    } else if ("lock".equals(page)) {
+      for (View v : kids) {
+        if (starts(v, "🔒 锁屏显示")) content.removeView(v);
+        else if (starts(v, "↩️ 清除") || starts(v, "只改锁屏") || starts(v, "🛡 锁屏显示权限设置") || starts(v, "按电源键亮屏后")) moveToAdv(content, v);
+        else if (starts(v, "多久换一张")) setText(v, "多久换一张");
+        else if (starts(v, "锁屏壁纸换成看板娘")) setText(v, "锁屏壁纸换成看板娘");
+        else if (starts(v, "亮屏时在锁屏上显示")) setText(v, "亮屏时在锁屏上显示她");
+      }
+    } else if ("update".equals(page)) {
+      for (View v : kids) {
+        if (starts(v, "🔄 更新与内容库")) content.removeView(v);
+        else if (starts(v, "内容库：") || v == libStatus || starts(v, "⬇️ 立即刷新内容库")) moveToAdv(content, v);
+      }
+    } else if ("sync".equals(page)) {
+      for (View v : kids) {
+        if (starts(v, "☁️ 云同步（默认关闭")) content.removeView(v);
+        else if (starts(v, "打开后会生成")) setText(v, "把设置加密备份到云端，换手机时用同步码恢复。");
+        else if (starts(v, "⏸ 关闭云同步") || starts(v, "🗑 删除我的云端备份") || starts(v, "🧹 清空本机聊天记忆") || starts(v, "⬆️ 立即备份")) moveToAdv(content, v);
+      }
+    } else if ("remote".equals(page)) tidyRemote(kids);
+    if (adv.getChildCount() > 0) { content.addView(tg); content.addView(adv); }
+  }
+
+  private void tidyChat(List<View> kids) {
+    for (View v : kids) {
+      if (starts(v, "角色与聊天方式")) setText(v, "选择角色和聊天方式");
+      else if (starts(v, "单击她 = 调戏") || starts(v, "• 直接打开 App")) content.removeView(v);
+      else if (starts(v, "免费模式 / 直接打开 使用的 App")) { setText(v, "她去哪个 App 帮你问"); moveToAdv(content, v); }
+      else if (v == spTarget || v == modeHelp) moveToAdv(content, v);
+      else if (starts(v, "Muse App 包名") || v == etMusePkg) moveToAdv(content, v);
+      else if (starts(v, "免费模式 / 代理模式（无障碍服务）说明") || starts(v, "开启步骤") || starts(v, "🐞 调试") || starts(v, "📤 分享最近")) moveToAdv(content, v);
+      else if (starts(v, "语音与免费模式")) content.removeView(v);
+      else if (starts(v, "免费模式：小窗优先") || starts(v, "菜单里「打开 App」时尝试") || starts(v, "本机系统")) moveToAdv(content, v);
+      else if (starts(v, "打开聊天时立刻开始听我说话")) moveToAdv(content, v);
+      else if (starts(v, "朗读她的回复")) setText(v, "朗读她的回复");
+      else if (v instanceof TextView && txt(v).equals(getString(R.string.a11y_desc))) moveToAdv(content, v);
+    }
+    // API box: beginner path = preset → get key → paste key. Provider / URL / model go to 高级.
+    if (apiBox != null) {
+      List<View> ak = new ArrayList<>(); for (int i = 0; i < apiBox.getChildCount(); i++) ak.add(apiBox.getChildAt(i));
+      for (View v : ak) {
+        if (starts(v, "接口类型", "接口地址", "模型名称") || v == spProv || v == etBase || v == etModel) moveToAdv(apiBox, v);
+        else if (starts(v, "API Key（")) setText(v, "粘贴 Key");
+        else if (starts(v, "清除这个角色的 Key")) moveToAdv(apiBox, v);
+        else if (starts(v, "免费申请 Gemini Key")) apiBox.removeView(v);
+      }
+      spPreset = new Spinner(this); List<String> ns = new ArrayList<>(); ns.add("不使用预设（自己填）"); for (ApiPresets.P p : chatPresets) ns.add(p.name); spPreset.setAdapter(adapter(ns));
+      presetHint = Ui.p(this, ""); presetKeyBtn = Ui.btn(this, "🔑 去申请 Key", v -> { int i = spPreset.getSelectedItemPosition(); if (i > 0) openUrl(chatPresets.get(i - 1).keyUrl); }, false);
+      apiBox.addView(Ui.p(this, "免费接口预设"), 0); apiBox.addView(spPreset, 1); apiBox.addView(presetHint, 2); apiBox.addView(presetKeyBtn, 3);
+      presetHint.setVisibility(View.GONE); presetKeyBtn.setVisibility(View.GONE);
+      spPreset.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+        @Override public void onItemSelected(AdapterView<?> a, View v, int i, long id) {
+          if (presetSync || i == 0) { if (i == 0) { presetHint.setVisibility(View.GONE); presetKeyBtn.setVisibility(View.GONE); } return; }
+          ApiPresets.P p = chatPresets.get(i - 1); applyPreset(p);
+        }
+        @Override public void onNothingSelected(AdapterView<?> a) {}
+      });
+    }
+  }
+  private void applyPreset(ApiPresets.P p) {
+    presetSync = true;
+    int pi = 0; for (int i = 0; i < PROV_IDS.length; i++) if (PROV_IDS[i].equals(p.provider)) pi = i;
+    spProv.setSelection(pi); etBase.setText(p.base); etModel.setText(p.model);
+    presetSync = false;
+    presetHint.setText(p.hint + (p.keyOptional ? "" : "，然后回来粘贴 Key，点「💾 保存这个角色的设置」")); presetHint.setVisibility(View.VISIBLE);
+    presetKeyBtn.setVisibility(p.keyUrl.isEmpty() ? View.GONE : View.VISIBLE);
+    hints();
+  }
+  private void syncPresetSelection() {
+    if (spPreset == null || cur == null) return;
+    int m = ApiPresets.match(chatPresets, st.provider(cur), st.rawBase(cur));
+    presetSync = true; spPreset.setSelection(m + 1); presetSync = false;
+    if (m >= 0) { ApiPresets.P p = chatPresets.get(m); presetHint.setText(p.hint); presetHint.setVisibility(View.VISIBLE); presetKeyBtn.setVisibility(p.keyUrl.isEmpty() ? View.GONE : View.VISIBLE); }
+    else { presetHint.setVisibility(View.GONE); presetKeyBtn.setVisibility(View.GONE); }
+  }
+
+  private void tidyRemote(List<View> kids) {
+    for (View v : kids) {
+      if (starts(v, "🤖 代理模式大脑")) setText(v, "🤖 让她帮你操作手机（用哪个 AI）");
+      else if (starts(v, "代理模式（帮你操作）")) setText(v, "长按她 →「🤖 代理模式」，说出要做的事就行。");
+      else if (starts(v, "接口类型", "接口地址", "模型名称") || v == spAg || v == etAgBase || v == etAgModel) moveToAdv(content, v);
+      else if (starts(v, "API Key（只保存在本机，用系统密钥库加密；每种")) setText(v, "粘贴 Key");
+      else if (v == swAgVision || starts(v, "Muse Key：") || starts(v, "清除当前接口类型的 Key")) moveToAdv(content, v);
+      else if (starts(v, "🔌 MCP 服务")) content.removeView(v);
+      else if (starts(v, "打开后，看板娘会在手机上开一个 MCP")) moveToAdv(content, v);
+      else if (starts(v, "🔒 远程助手")) content.removeView(v);
+      else if (starts(v, "MCP 服务、「连接 Muse」隧道")) setText(v, "默认关闭。打开需要连续确认 3 次。陌生人让你打开的话，请拒绝。");
+    }
+    if (remoteBox != null) {
+      List<View> rk = new ArrayList<>(); for (int i = 0; i < remoteBox.getChildCount(); i++) rk.add(remoteBox.getChildAt(i));
+      LinearLayout radv = new LinearLayout(this); radv.setOrientation(LinearLayout.VERTICAL); radv.setVisibility(View.GONE);
+      for (View v : rk) {
+        if (starts(v, "🌐 让 Muse App 使用远程助手")) setText(v, "🌐 让 Muse 控制手机");
+        else if (starts(v, "Muse App 的连接器跑在")) setText(v, "点「连接 Muse」，再把设置和密钥填进 Muse。");
+        else if (starts(v, "⚠️ 注意") || starts(v, "🔧 MCP 高级设置") || v == swMcp || v == etMcpPort || v == swMcpLan || v == mcpToken || v == mcpSnippet || v == mcpStatus || starts(v, "端口（默认", "访问令牌", "Muse Code 配置", "📋 复制 Token", "🔄 重新生成 Token", "📋 复制 settings.json")) { remoteBox.removeView(v); radv.addView(v); }
+      }
+      if (radv.getChildCount() > 0) {
+        final Button tg = Ui.btn(this, "▸ 高级设置（本机连接）", null, false); final LinearLayout ra = radv;
+        tg.setOnClickListener(v -> { boolean open = ra.getVisibility() != View.VISIBLE; ra.setVisibility(open ? View.VISIBLE : View.GONE); tg.setText(open ? "▾ 高级设置（本机连接）" : "▸ 高级设置（本机连接）"); });
+        remoteBox.addView(tg); remoteBox.addView(radv);
+      }
+    }
+    // agent preset dropdown, placed before the key field
+    if (spAg != null && etAgKey != null) {
+      spAgPreset = new Spinner(this); List<String> ns = new ArrayList<>(); ns.add("不使用预设（自己选）"); for (ApiPresets.P p : agentPresets) ns.add(p.name); spAgPreset.setAdapter(adapter(ns));
+      agPresetHint = Ui.p(this, ""); agPresetKeyBtn = Ui.btn(this, "🔑 去申请 Key", v -> { int i = spAgPreset.getSelectedItemPosition(); if (i > 0) openUrl(agentPresets.get(i - 1).keyUrl); }, false);
+      int at = content.indexOfChild(etAgKey) - 1; // before the "粘贴 Key" label
+      content.addView(Ui.p(this, "免费接口预设"), at); content.addView(spAgPreset, at + 1); content.addView(agPresetHint, at + 2); content.addView(agPresetKeyBtn, at + 3);
+      agPresetHint.setVisibility(View.GONE); agPresetKeyBtn.setVisibility(View.GONE);
+      spAgPreset.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+        @Override public void onItemSelected(AdapterView<?> a, View v, int i, long id) {
+          if (presetSync || i == 0) return;
+          ApiPresets.P p = agentPresets.get(i - 1);
+          presetSync = true;
+          spAg.setSelection(Store.AG_GEMINI.equals(p.provider) ? 3 : 4); // Gemini / 自定义 OpenAI 兼容
+          etAgBase.setText(p.base); etAgModel.setText(p.model);
+          presetSync = false; agHints();
+          agPresetHint.setText(p.hint); agPresetHint.setVisibility(View.VISIBLE); agPresetKeyBtn.setVisibility(p.keyUrl.isEmpty() ? View.GONE : View.VISIBLE);
+        }
+        @Override public void onNothingSelected(AdapterView<?> a) {}
+      });
+      int m = ApiPresets.match(agentPresets, Store.AG_GEMINI.equals(st.agProv()) ? "openai" : "openai", st.agRawBase());
+      presetSync = true; spAgPreset.setSelection(m + 1); presetSync = false;
+    }
+  }
+  private void openUrl(String u) { try { startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(u))); } catch (Exception e) { toast("没有浏览器"); } }
 }

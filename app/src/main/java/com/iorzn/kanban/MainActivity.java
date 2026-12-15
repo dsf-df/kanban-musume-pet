@@ -55,7 +55,19 @@ public class MainActivity extends Activity {
       .setNegativeButton("暂不", null).setPositiveButton("去允许", (d, w) -> requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 3)).show();
   }
   @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); if (i.getBooleanExtra("askMic", false)) askMic(); }
-  @Override protected void onResume() { super.onResume(); refresh(); }
+  private boolean wizardOffered = false;
+  @Override protected void onResume() {
+    super.onResume(); refresh();
+    // v1.6.4: offer 「一键设置」 once, the first time the app is opened
+    android.content.SharedPreferences sp = new Store(this).sp();
+    if (!wizardOffered && !sp.getBoolean("wizard_offered", false)) {
+      wizardOffered = true; sp.edit().putBoolean("wizard_offered", true).apply();
+      new android.app.AlertDialog.Builder(this).setTitle("✨ 一键设置")
+        .setMessage("第一次用？跟着一步一步设置，大约 1 分钟。")
+        .setNegativeButton("以后再说", null)
+        .setPositiveButton("开始", (d, w) -> startActivity(new Intent(this, SetupWizardActivity.class))).show();
+    }
+  }
   @Override public void onRequestPermissionsResult(int r, String[] p, int[] g) {
     refresh();
     if (r == 3 && g.length > 0 && g[0] == PackageManager.PERMISSION_GRANTED && PetService.running) {

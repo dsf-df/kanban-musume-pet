@@ -1,6 +1,6 @@
 {
- "versionCode": 11,
- "versionName": "1.6.3",
- "apk": "https://blog.iorzn.com/downloads/kanbanmusume-pet.apk?v=12",
- "changelog": "• 设置改成分类：首页只列分类，点进去只看这一类的选项\n• 设置首页顶部可直接查看并跳转无障碍、悬浮窗、通知权限"
+ "versionCode": 12,
+ "versionName": "1.6.4",
+ "apk": "https://blog.iorzn.com/downloads/kanbanmusume-pet.apk?v=13",
+ "changelog": "• ✨ 一键设置：一步步开权限、选角色、接入免费 AI\n• 免费接口预设，设置更简单，少用的选项收进「高级设置」\n• 修复晃动时手机不振动；没有语音识别的手机也能用免费接口语音聊天"
 }
