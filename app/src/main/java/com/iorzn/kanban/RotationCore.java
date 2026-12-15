@@ -53,6 +53,17 @@ public final class RotationCore {
   /** Random wait before the next idle expression/action: 20~60 s. */
   public static long idleDelayMs(Random r) { return IDLE_MIN_MS + (long) (r.nextDouble() * (IDLE_MAX_MS - IDLE_MIN_MS)); }
 
+  /**
+   * Single tap: one random expression (0..exprs-1) or action (exprs..exprs+actions-1), never the same as last time.
+   * Returns -1 when the character has neither.
+   */
+  public static int tapPick(int exprs, int actions, int last, Random r) {
+    int n = Math.max(0, exprs) + Math.max(0, actions);
+    if (n <= 0) return -1; if (n == 1) return 0;
+    if (last < 0 || last >= n) return r.nextInt(n);
+    return nextIndex(last, n, r);
+  }
+
   static int dist(int a, int b) { int d = Math.abs(((a - b) % 360 + 360) % 360); return Math.min(d, 360 - d); }
   /**
    * Turnaround view to show for a movement (screen dx, dy). Angles: 0 正面, 90 朝右, 180 背面, 270 朝左.

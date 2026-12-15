@@ -43,8 +43,8 @@ public class SettingsActivity extends Activity {
     l.addView(Ui.title(this, "设置"));
 
     l.addView(Ui.h2(this, "角色与聊天方式"));
-    l.addView(Ui.p(this, "单击她 = 调戏（随机害羞 / 傲娇 / 俏皮的反应和台词）；按住她 3 秒 = 打开对应 App；聊天要长按她点「💬 聊天」。每个角色可以分别设置聊天方式："));
-    l.addView(Ui.p(this, "• 不聊天（按住 3 秒打开 App）：单击她只会被调戏；按住她 3 秒会打开对应的官方 App（ChatGPT / Gemini / Grok / Claude，没装就打开网页版）。最简单，不需要 Key。\n• 免费模式（模拟操作）：通过无障碍服务替你在官方 App 里输入、发送并把回复带回气泡（优先小窗打开）。不需要 Key，但需要装好并登录官方 App。实验功能。\n• API：用你自己的 API Key 直接调用模型，最快最稳。Key 只加密保存在本机。\n• 仅桌宠：只换表情说台词，不聊天。"));
+    l.addView(Ui.p(this, "单击她 = 随机换一个表情或动作；按住她 3 秒 = 语音聊天（对她说话，她回答并朗读）；打字聊天和打开对应 App 在长按菜单里。每个角色可以分别设置聊天方式："));
+    l.addView(Ui.p(this, "• 不聊天：只当桌宠，不用 Key。长按菜单里的「📱 打开 App」可以打开对应的官方 App（ChatGPT / Gemini / Grok / Claude，没装就打开网页版）。语音聊天会借用别的角色填好的 API Key。\n• 免费模式（模拟操作）：通过无障碍服务替你在官方 App 里输入、发送并把回复带回气泡（优先小窗打开）。不需要 Key，但需要装好并登录官方 App。实验功能。\n• API：用你自己的 API Key 直接调用模型，最快最稳。Key 只加密保存在本机。\n• 仅桌宠：只换表情说台词，不聊天。"));
     spChar = new Spinner(this); List<String> names = new ArrayList<>(); for (Chars.Ch c : Chars.ALL) names.add(c.name + "（" + c.tag + "）");
     spChar.setAdapter(adapter(names)); l.addView(spChar);
     spMode = new Spinner(this); l.addView(spMode);
@@ -174,10 +174,10 @@ public class SettingsActivity extends Activity {
     l.addView(Ui.btn(this, "🧹 清空本机聊天记忆", v -> { st.clearHistory(); refreshPet(); toast("已清空（云端要下次备份后才更新）"); }, false));
 
     l.addView(Ui.h2(this, "通用"));
-    l.addView(sw("语音朗读她的回复（系统 TTS）", "tts", true));
+    l.addView(sw("朗读她的回复（系统语音，默认开；没装语音引擎时只显示文字）", "tts", true));
     l.addView(sw("打开聊天时立刻开始听我说话（关掉则只弹出输入框）", "micOnTap", true));
     l.addView(sw("免费模式：小窗优先（不支持小窗的手机会全屏跳转后自动返回）", "freeform", true));
-    l.addView(sw("按住 3 秒打开 App 时尝试进入语音/助手入口（部分 App 会没反应，默认关闭）", "voiceEntry", false));
+    l.addView(sw("菜单里「打开 App」时尝试进入语音/助手入口（部分 App 会没反应，默认关闭）", "voiceEntry", false));
     l.addView(sw("自动轮换姿势（每 9 秒）", "autopose", true));
     l.addView(Ui.p(this, Launch.freeformSupported(this) ? "本机系统报告支持自由窗口（小窗）。" : "本机系统没有报告支持第三方小窗启动，免费模式会全屏打开对方 App，完成后自动切回。"));
 
@@ -310,7 +310,7 @@ public class SettingsActivity extends Activity {
 
   private void load() {
     modeIds.clear(); List<String> labels = new ArrayList<>();
-    modeIds.add(Store.M_OPEN); labels.add("不聊天（按住 3 秒打开 App）"); modeIds.add(Store.M_FREE); labels.add("免费模式（模拟操作 App）");
+    modeIds.add(Store.M_OPEN); labels.add("不聊天（App 入口在长按菜单）"); modeIds.add(Store.M_FREE); labels.add("免费模式（模拟操作 App）");
     targetIds.clear(); List<String> tl = new ArrayList<>();
     if (!cur.app.isEmpty()) { targetIds.add("own"); tl.add(cur.appName + "（" + cur.app + "）"); }
     targetIds.add("muse"); tl.add("Muse App（Meta，" + st.musePkg() + "）");
@@ -336,10 +336,10 @@ public class SettingsActivity extends Activity {
     spTarget.setVisibility(appMode ? View.VISIBLE : View.GONE); targetLabel.setVisibility(appMode ? View.VISIBLE : View.GONE);
     String tid = targetIds.get(Math.max(0, Math.min(targetIds.size() - 1, spTarget.getSelectedItemPosition())));
     String tp = "muse".equals(tid) ? st.musePkg() : cur.app, tn = "muse".equals(tid) ? "Muse" : cur.appName;
-    if (Store.M_OPEN.equals(m)) help = Launch.installed(this, tp) ? "按住她 3 秒 → 打开 " + tn + "。" : "没检测到 " + tn + " App，按住她 3 秒会改为打开网页版（如果有）。";
-    else if (Store.M_FREE.equals(m)) help = (Launch.installed(this, tp) ? "" : "⚠️ 没检测到 " + tn + " App。") + (Store.a11yOn(this) ? "无障碍已开启。长按她 → 💬 聊天，说话或打字，她会去 " + tn + " 里帮你问。按住 3 秒打开 App。" : "⚠️ 还没开启无障碍服务，见下方说明。") + ("muse".equals(tid) ? "\nMuse App 的界面识别是按通用规则猜的，失败时用下方「🐞 调试」导出节点发给开发者。" : "");
-    else if (Store.M_API.equals(m)) help = "长按她 → 💬 聊天，说话或打字，直接调用 API 回复，AI 会自己挑表情和姿势。单击是调戏，按住 3 秒打开 App。";
-    else help = "单击是调戏，双击换表情说台词；按住 3 秒打开 App。";
+    if (Store.M_OPEN.equals(m)) help = Launch.installed(this, tp) ? "长按她 → 📱 打开 " + tn + "。" : "没检测到 " + tn + " App，菜单里的「打开」会改为打开网页版（如果有）。";
+    else if (Store.M_FREE.equals(m)) help = (Launch.installed(this, tp) ? "" : "⚠️ 没检测到 " + tn + " App。") + (Store.a11yOn(this) ? "无障碍已开启。长按她 → 💬 聊天，说话或打字，她会去 " + tn + " 里帮你问。按住 3 秒语音聊天。" : "⚠️ 还没开启无障碍服务，见下方说明。") + ("muse".equals(tid) ? "\nMuse App 的界面识别是按通用规则猜的，失败时用下方「🐞 调试」导出节点发给开发者。" : "");
+    else if (Store.M_API.equals(m)) help = "长按她 → 💬 聊天，说话或打字，直接调用 API 回复，AI 会自己挑表情和姿势。单击随机换表情或动作，按住 3 秒语音聊天。";
+    else help = "单击随机换表情或动作，双击换表情说台词；按住 3 秒语音聊天（需要任一角色填好 API Key）。";
     modeHelp.setText(help);
   }
   private void save() {

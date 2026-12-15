@@ -22,8 +22,10 @@ public final class Ai {
 
   static String trimSlash(String s) { while (s.endsWith("/")) s = s.substring(0, s.length() - 1); return s; }
 
-  public static Reply chat(Store st, Chars.Ch c, List<Msg> history) throws Exception {
-    String prov = st.provider(c), base = trimSlash(st.base(c)), model = st.model(c), key = st.key(c);
+  public static Reply chat(Store st, Chars.Ch c, List<Msg> history) throws Exception { return chat(st, c, c, history); }
+  /** persona = who is talking; cfg = whose API settings / key to use (so a character without a key can borrow another's). */
+  public static Reply chat(Store st, Chars.Ch c, Chars.Ch cfg, List<Msg> history) throws Exception {
+    String prov = st.provider(cfg), base = trimSlash(st.base(cfg)), model = st.model(cfg), key = st.key(cfg);
     String sys = Chars.persona(c) + Chars.jsonRule(c);
     String raw;
     if (Chars.P_GEMINI.equals(prov)) {

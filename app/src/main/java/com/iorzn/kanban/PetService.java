@@ -439,12 +439,13 @@ public class PetService extends Service {
 
   private void onTap() {
     reactUntil = System.currentTimeMillis() + 8000;
+    if (listening || recording) { toggleMic(); say("好，不听了～", -1, 1800); return; }
     menuBox.setVisibility(View.GONE);
     if (agent != null) { bubbleBox.setVisibility(View.VISIBLE); agentRow.setVisibility(View.VISIBLE); refreshPanel(); if (!agentAsking) Toast.makeText(this, "代理模式进行中，点「⏹ 停止代理」可以随时停下", Toast.LENGTH_SHORT).show(); else openChat(false); return; }
-    tease();
+    randomReact();
   }
 
-  /** Start a chat (from the menu 💬). Single tap no longer chats or opens anything: it teases. */
+  /** Start a chat (from the menu 💬). Single tap swaps expression / action; holding 3 s starts voice chat. */
   private void startChat() {
     String m = st.mode(ch);
     if (Store.M_API.equals(m) && !st.hasKey(ch)) { say("还没设置 " + ch.name + " 的 API Key～长按我 → 设置，填好就能聊天啦。", -1, 5000); return; }
@@ -455,25 +456,42 @@ public class PetService extends Service {
     openChat(st.micOnTap());
   }
 
-  // ---------------- 调戏（单击） ----------------
-  private final List<Long> tapTimes = new ArrayList<>();
-  private int faceByName(String mood) {
-    for (int i = 0; i < ch.faceNames.length && i < ch.faces; i++) if (ch.faceNames[i].contains(mood) || mood.contains(ch.faceNames[i])) return i;
-    return -1;
-  }
-  private void tease() {
-    long now = System.currentTimeMillis(); tapTimes.add(now); while (tapTimes.size() > 12) tapTimes.remove(0);
-    boolean rapid = Tease.rapid(tapTimes, now, 5000, 4);
-    reactUntil = now + 9000; stopAction();
-    Tease.Line l = Tease.pick(ch.id, rapid, rnd);
-    int f = faceByName(l.mood); if (f < 0 && ch.faces > 1) f = RotationCore.nextIndex(face, ch.faces, rnd);
-    List<String> acts = actionNames();
-    if (acts.size() > 1 && rnd.nextBoolean()) playAction(1 + rnd.nextInt(acts.size() - 1)); // skip 转一圈, it takes too long for a poke
-    else { exprOnBody(Math.max(0, f), 4500); if (ch.bodies > 1 && !(ch instanceof CustomPets.CustomCh)) setBody(RotationCore.nextIndex(body, ch.bodies, rnd)); }
-    say(l.text, f, 4500);
+  // ---------------- 单击：随机换一个表情或动作 ----------------
+  private int lastReact = -1;
+  private void randomReact() {
+    boolean custom = ch instanceof CustomPets.CustomCh;
+    int exprs = custom ? (((CustomPets.CustomCh) ch).hasExprArt() ? ch.faces : 0) : (ch.faces > 1 ? ch.faces : 0);
+    int acts = actionNames().size() - 1; // minus 转一圈, it takes too long for a tap
+    int k = RotationCore.tapPick(exprs, acts, lastReact, rnd); if (k < 0) return;
+    lastReact = k; reactUntil = System.currentTimeMillis() + 9000; stopAction();
+    if (k < exprs) {
+      setFace(k);
+      if (custom) exprOnBody(k, 5000); else if (ch.bodies > 1) setBody(RotationCore.nextIndex(body, ch.bodies, rnd));
+    } else playAction(1 + (k - exprs));
   }
 
-  // ---------------- 按住 3 秒打开 App ----------------
+  // ---------------- 按住 3 秒：语音聊天 ----------------
+  /** The character whose API settings / key chat will use: her own, else the first one that has a key. */
+  private Chars.Ch chatCfg(Chars.Ch c) { if (st.hasKey(c)) return c; for (Chars.Ch x : Chars.ALL) if (st.hasKey(x)) return x; return null; }
+  private void startVoiceChat() {
+    reactUntil = System.currentTimeMillis() + 15000;
+    if (listening || recording) { toggleMic(); return; }
+    if (agent != null) { say("代理模式还在进行中，先停下再聊吧～", -1, 3000); return; }
+    String m = st.mode(ch);
+    if (Store.M_FREE.equals(m)) {
+      if (!Store.a11yOn(this) || DriveService.instance == null) { say("免费模式要先开启无障碍服务：长按我 → 设置 → 开启「看板娘·免费模式」。", -1, 5500); return; }
+    } else if (chatCfg(ch) == null) {
+      say("语音聊天需要能联网回答：长按我 → ⚙️ 设置，给任意一个角色填好 API Key（或开免费模式），我就能和你说话啦。", -1, 7000); return;
+    }
+    startListening();
+  }
+  /** Result from the system voice-input screen (VoiceInputActivity). Empty = nothing heard / cancelled. */
+  public void voiceResult(String t) {
+    h.post(() -> { sysVoice = false; if (t == null || t.isEmpty()) say("没听清～按住我 3 秒再说一次吧。", -1, 3500); else { input.setText(""); send(t); } });
+  }
+  private boolean sysVoice = false;
+
+  // ---------------- 按住 3 秒打开 App（现在放在长按菜单里） ----------------
   static final long HOLD_MS = 3000;
   private HoldRing ring; private android.animation.ValueAnimator holdAnim; private boolean holdFired = false; private TextView holdHint;
   static final class HoldRing extends View {
@@ -486,14 +504,13 @@ public class PetService extends Service {
       c.drawArc(r, 0, 360, false, bg); c.drawArc(r, -90, 360f * p, false, pa);
     }
   }
-  private boolean holdTargetOk() { return !ch.app.isEmpty() && agent == null; }
+  private boolean holdTargetOk() { return agent == null; }
   private void holdStart() {
     holdCancel(); holdFired = false; if (!holdTargetOk()) return;
     holdAnim = android.animation.ValueAnimator.ofFloat(0f, 1f); holdAnim.setDuration(HOLD_MS); holdAnim.setInterpolator(new android.view.animation.LinearInterpolator());
-    final String an = st.appName(ch);
     holdAnim.addUpdateListener(a -> {
       float v = (float) a.getAnimatedValue(); ring.p = v; ring.setVisibility(v > 0.15f ? View.VISIBLE : View.GONE); ring.invalidate();
-      if (holdHint != null && menuBox.getVisibility() == View.VISIBLE) holdHint.setText("继续按住 " + (int) Math.ceil((1 - v) * HOLD_MS / 1000.0) + " 秒打开 " + an + "…（拖动或松手取消）");
+      if (holdHint != null && menuBox.getVisibility() == View.VISIBLE) holdHint.setText("继续按住 " + (int) Math.ceil((1 - v) * HOLD_MS / 1000.0) + " 秒开始语音聊天…（拖动或松手取消）");
     });
     holdAnim.addListener(new android.animation.AnimatorListenerAdapter() {
       boolean cancelled = false;
@@ -506,12 +523,12 @@ public class PetService extends Service {
     if (holdAnim != null) { android.animation.ValueAnimator a = holdAnim; holdAnim = null; a.cancel(); }
     if (ring != null) ring.setVisibility(View.GONE);
   }
-  private void holdDone() { holdAnim = null; menuBox.setVisibility(View.GONE); refreshPanel(); openCharApp(); }
+  private void holdDone() { holdAnim = null; menuBox.setVisibility(View.GONE); refreshPanel(); startVoiceChat(); }
 
   /** Opens this character's official app, or its web page if the app isn't installed / can't start. Says what happened. */
   private void openCharApp() {
     reactUntil = System.currentTimeMillis() + 8000;
-    if (ch.app.isEmpty()) { say(ch.name + " 没有对应的官方 App 哦～点她会被调戏，长按菜单里可以聊天。", -1, 4500); return; }
+    if (ch.app.isEmpty()) { say(ch.name + " 没有对应的官方 App 哦～", -1, 3500); return; }
     String pkg = st.appPkg(ch), an = st.appName(ch);
     boolean had = Launch.installed(this, pkg);
     int r = Launch.openOrWeb(this, pkg, st.sp().getBoolean("voiceEntry", false));
@@ -545,14 +562,14 @@ public class PetService extends Service {
     if (!ch.app.isEmpty()) addRow(btn("📱 打开 " + st.appName(ch), v -> { menuBox.setVisibility(View.GONE); refreshPanel(); openCharApp(); }));
     addRow(btn("🐞 调试：导出当前界面节点", v -> { menuBox.setVisibility(View.GONE); refreshPanel(); dumpNodes(); }));
     holdHint = null;
-    if (!ch.app.isEmpty()) { holdHint = new TextView(this); holdHint.setTextSize(11); holdHint.setTextColor(Color.parseColor("#7b6cff")); holdHint.setPadding(dp(4), dp(4), dp(4), 0);
-      holdHint.setText("按住她 3 秒可直接打开 " + st.appName(ch)); menuBox.addView(holdHint); }
+    { holdHint = new TextView(this); holdHint.setTextSize(11); holdHint.setTextColor(Color.parseColor("#7b6cff")); holdHint.setPadding(dp(4), dp(4), dp(4), 0);
+      holdHint.setText("按住她 3 秒可以和她语音聊天"); menuBox.addView(holdHint); }
     menuBox.setVisibility(View.VISIBLE); refreshPanel();
   }
   private void onTapChat() {
     String m = st.mode(ch);
     if (Store.M_API.equals(m) || Store.M_FREE.equals(m)) startChat();
-    else say("现在是「" + (Store.M_OPEN.equals(m) ? "不聊天（按住 3 秒打开 App）" : "仅桌宠") + "」模式，在 设置 里把 " + ch.name + " 改成 API 或 免费模式 就能在这里聊天～", -1, 5500);
+    else say("现在是「" + (Store.M_OPEN.equals(m) ? "不聊天" : "仅桌宠") + "」模式，在 设置 里把 " + ch.name + " 改成 API 或 免费模式 就能在这里聊天～", -1, 5500);
   }
   private void addRow(View... vs) {
     LinearLayout r = new LinearLayout(this); r.setOrientation(LinearLayout.HORIZONTAL);
@@ -577,7 +594,7 @@ public class PetService extends Service {
   }
   private void setSize(int d) { st.setSize(d); applySize(); menuBox.setVisibility(View.GONE); refreshPanel(); }
   private void switchChar(Chars.Ch c) {
-    stopAction(); ch = c; st.setChar(c.id); body = 0; setBody(0); setFace(0); schedulePose(); scheduleIdle();
+    stopAction(); lastReact = -1; ch = c; st.setChar(c.id); body = 0; setBody(0); setFace(0); schedulePose(); scheduleIdle();
     h.postDelayed(() -> greet(), 200);
   }
   private void spin() {
@@ -639,7 +656,8 @@ public class PetService extends Service {
       return;
     }
     io.execute(() -> {
-      try { Ai.Reply r = Ai.chat(st, c, snapshot); h.post(() -> { addAssistant(c, r.text); applyReply(c, r); }); }
+      final Chars.Ch cfg = chatCfg(c) == null ? c : chatCfg(c);
+      try { Ai.Reply r = Ai.chat(st, c, cfg, snapshot); h.post(() -> { addAssistant(c, r.text); applyReply(c, r); }); }
       catch (final Exception e) { h.post(() -> say("😣 连不上 AI：" + friendly(e), -1, 8000)); }
     });
   }
@@ -833,21 +851,29 @@ public class PetService extends Service {
   private void toggleMic() { if (listening) stopListening(); else if (recording) stopRecording(true); else startListening(); }
   private boolean micGranted() { return Build.VERSION.SDK_INT < 23 || checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED; }
 
+  private void askMicPermission() {
+    say("需要麦克风权限才能听你说话～我打开 App，会先讲一下用途，再点「允许」就好（也可以直接打字）。", -1, 6000);
+    startActivity(new Intent(this, MainActivity.class).putExtra("askMic", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+  }
   private void startListening() {
-    if (!micGranted()) {
-      say("需要麦克风权限才能听你说话～我打开 App，点「允许麦克风」就好（也可以直接打字）。", -1, 6000);
-      startActivity(new Intent(this, MainActivity.class).putExtra("askMic", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return;
-    }
     if (tts != null) tts.stop();
-    if (!srBroken && SpeechRecognizer.isRecognitionAvailable(this)) {
+    boolean srOk = !srBroken && SpeechRecognizer.isRecognitionAvailable(this);
+    boolean intentOk = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).resolveActivity(getPackageManager()) != null;
+    if (srOk) {
+      if (!micGranted()) { askMicPermission(); return; }
       try {
         if (sr == null) { sr = SpeechRecognizer.createSpeechRecognizer(this); sr.setRecognitionListener(listener); }
         Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
         i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
         i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "zh-CN"); i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
-        sr.startListening(i); listening = true; mic.setText("⏹"); say("🎤 在听…说完会自动发送", -1, 0); return;
+        sr.startListening(i); listening = true; mic.setText("⏹"); say("🎤 在听…说完会自动发送（点我一下可以取消）", -1, 0); return;
       } catch (Exception e) { srBroken = true; }
     }
+    if (intentOk && !sysVoice) { // no recognizer service on this phone: use the system voice-input screen
+      sysVoice = true; h.postDelayed(() -> sysVoice = false, 60000); say("🎤 打开系统语音输入…说完会自动发给我", -1, 0);
+      try { startActivity(new Intent(this, VoiceInputActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return; } catch (Exception e) { sysVoice = false; }
+    }
+    if (!micGranted()) { askMicPermission(); return; }
     startRecording();
   }
   private void stopListening() { if (listening && sr != null) { try { sr.stopListening(); } catch (Exception ignored) {} } listening = false; mic.setText("🎤"); }
@@ -866,8 +892,8 @@ public class PetService extends Service {
       listening = false; mic.setText("🎤");
       if (e == SpeechRecognizer.ERROR_NO_MATCH || e == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) { say("没听清～再点 🎤 说一次，或者打字。", -1, 0); return; }
       if (e == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) { say("麦克风权限没开～", -1, 4000); return; }
-      srBroken = true; // vendor / no Google speech: fall back to recording + transcription with the user's key
-      startRecording();
+      srBroken = true; // vendor / no Google speech: system voice input, else recording + transcription with the user's key
+      startListening();
     }
   };
 

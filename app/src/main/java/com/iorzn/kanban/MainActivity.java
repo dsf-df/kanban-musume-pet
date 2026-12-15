@@ -30,7 +30,7 @@ public class MainActivity extends Activity {
     try (InputStream in = Library.open(this, "c/gpt_b0.webp")) { iv.setImageBitmap(BitmapFactory.decodeStream(in)); } catch (Exception ignored) {}
     iv.setAdjustViewBounds(true); l.addView(iv, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 200)));
     l.addView(Ui.title(this, "看板娘 · 桌面宠物"));
-    l.addView(Ui.p(this, "博客 blog.iorzn.com 的看板娘们（GPT 娘、Gemini 娘、Grok 娘、Claude 娘、大肥鱼）搬到手机桌面上啦。\n\n• 拖动她到任意位置，松手会自动贴边\n• 单击：调戏她（随机害羞 / 傲娇的反应）\n• 双击：换表情和姿势\n• 长按：菜单（聊天、代理模式、换角色、大小、动作、设置、隐藏）\n• 按住 3 秒不松手：打开她对应的官方 App（没装就打开网页版）\n\n🤖 新：代理模式（操控手机）——说一句「打开设置把亮度调低」，她会自己读屏幕、点按、输入、滑动帮你完成，大脑默认用 Meta 的 Muse 模型（需要你自己的 API Key）。代理模式需要开启无障碍服务（下面第 ④ 步）。付款、发消息、删除等操作会先问你。\n\n🔌 新：MCP 服务——在 设置 里打开后，Muse Code 等 AI 可以通过本机端口操控手机（同样需要无障碍服务）。\n\n🆕 v1.3：免费模式可以选 Muse App（Meta）聊天；代理模式大脑也可以选「Muse App（免费，模拟操作）」，不用 Key（比较慢，实验功能）。\n\n🆕 v1.6：🎨 自定义角色（用自己的 360° 分镜、表情、动作图片做看板娘，可导入导出角色包）、🔒 锁屏显示、🔀 随机轮换角色 / 表情 / 动作。入口在 设置 里。"));
+    l.addView(Ui.p(this, "博客 blog.iorzn.com 的看板娘们（GPT 娘、Gemini 娘、Grok 娘、Claude 娘、大肥鱼）搬到手机桌面上啦。\n\n• 拖动她到任意位置，松手会自动贴边\n• 单击：随机换一个表情或动作\n• 双击：换表情和姿势\n• 按住 3 秒不松手：语音聊天（对她说话，她会回答并朗读）\n• 长按：菜单（聊天、代理模式、换角色、大小、动作、设置、隐藏）\n• 长按菜单里的「📱 打开 App」：打开她对应的官方 App（没装就打开网页版）\n\n🤖 新：代理模式（操控手机）——说一句「打开设置把亮度调低」，她会自己读屏幕、点按、输入、滑动帮你完成，大脑默认用 Meta 的 Muse 模型（需要你自己的 API Key）。代理模式需要开启无障碍服务（下面第 ④ 步）。付款、发消息、删除等操作会先问你。\n\n🔌 新：MCP 服务——在 设置 里打开后，Muse Code 等 AI 可以通过本机端口操控手机（同样需要无障碍服务）。\n\n🆕 v1.3：免费模式可以选 Muse App（Meta）聊天；代理模式大脑也可以选「Muse App（免费，模拟操作）」，不用 Key（比较慢，实验功能）。\n\n🆕 v1.6：🎨 自定义角色（用自己的 360° 分镜、表情、动作图片做看板娘，可导入导出角色包）、🔒 锁屏显示、🔀 随机轮换角色 / 表情 / 动作。入口在 设置 里。"));
     l.addView(Ui.h2(this, "第一步：授权"));
     bOverlay = Ui.btn(this, "", v -> startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName()))), false); l.addView(bOverlay);
     bNotif = Ui.btn(this, "", v -> { if (Build.VERSION.SDK_INT >= 33) requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 2); }, false); l.addView(bNotif);
@@ -47,7 +47,13 @@ public class MainActivity extends Activity {
     setContentView(sv); Updater.checkOnLaunch(this); Library.autoRefresh(this); LockScreen.schedule(this);
     if (getIntent().getBooleanExtra("askMic", false)) askMic();
   }
-  private void askMic() { if (Build.VERSION.SDK_INT >= 23) requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 3); }
+  private void askMic() {
+    if (Build.VERSION.SDK_INT < 23) return;
+    if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) { Toast.makeText(this, "麦克风已经允许了", Toast.LENGTH_SHORT).show(); return; }
+    new android.app.AlertDialog.Builder(this).setTitle("允许使用麦克风？")
+      .setMessage("按住看板娘 3 秒（或点聊天框的 🎤）时，她需要用麦克风听你说话，再转成文字和她聊天。\n\n只在你按住她或点 🎤 的时候才会听，说完就停，不会在后台偷偷录音，录音也不会保存。")
+      .setNegativeButton("暂不", null).setPositiveButton("去允许", (d, w) -> requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 3)).show();
+  }
   @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); if (i.getBooleanExtra("askMic", false)) askMic(); }
   @Override protected void onResume() { super.onResume(); refresh(); }
   @Override public void onRequestPermissionsResult(int r, String[] p, int[] g) {
@@ -55,7 +61,10 @@ public class MainActivity extends Activity {
     if (r == 3 && g.length > 0 && g[0] == PackageManager.PERMISSION_GRANTED && PetService.running) {
       Intent i = new Intent(this, PetService.class).setAction(PetService.ACTION_REFRESH);
       if (Build.VERSION.SDK_INT >= 26) startForegroundService(i); else startService(i);
-      Toast.makeText(this, "麦克风已允许，回到桌面点她就能说话啦", Toast.LENGTH_SHORT).show();
+      Toast.makeText(this, "麦克风已允许，回到桌面按住她 3 秒就能语音聊天啦", Toast.LENGTH_LONG).show();
+    } else if (r == 3 && g.length > 0 && g[0] != PackageManager.PERMISSION_GRANTED) {
+      Toast.makeText(this, "没有允许麦克风，语音聊天用不了；可以到 系统设置 → 应用 → 看板娘 → 权限 里打开", Toast.LENGTH_LONG).show();
+      if (Build.VERSION.SDK_INT >= 23 && !shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)) LockScreen.openAppDetails(this);
     }
   }
   private boolean overlayOk() { return Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this); }

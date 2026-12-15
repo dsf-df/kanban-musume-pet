@@ -109,6 +109,13 @@ public class V16Test {
     boolean diff = true; for (int i = 0; i < 500; i++) { int k = RotationCore.nextIndex(2, 5, r); if (k == 2 || k < 0 || k >= 5) diff = false; }
     check("idle: next expression index differs from current", diff && RotationCore.nextIndex(0, 1, r) == 0);
 
+    // ---- single tap: random expression / action, never the same twice ----
+    boolean noRepeat = true, inR = true; int last = -1; Set<Integer> hit = new HashSet<>();
+    for (int i = 0; i < 3000; i++) { int k = RotationCore.tapPick(6, 4, last, r); if (k == last) noRepeat = false; if (k < 0 || k >= 10) inR = false; hit.add(k); last = k; }
+    check("tap: never the same expression/action twice in a row, covers all 10 (6 expressions + 4 actions)", noRepeat && inR && hit.size() == 10);
+    check("tap: both an expression and an action get picked", hit.stream().anyMatch(x -> x < 6) && hit.stream().anyMatch(x -> x >= 6));
+    check("tap: actions only / expressions only / nothing / single option", RotationCore.tapPick(0, 3, -1, r) >= 0 && RotationCore.tapPick(0, 3, -1, r) < 3 && RotationCore.tapPick(4, 0, 9, r) < 4 && RotationCore.tapPick(0, 0, -1, r) == -1 && RotationCore.tapPick(1, 0, 0, r) == 0);
+
     // ---- turnaround facing ----
     int[] eight = {0, 45, 90, 135, 180, 225, 270, 315};
     check("facing: right / left / up(back) / down(front) with 8 views", RotationCore.facing(eight, 10, 1)[0] == 2 && RotationCore.facing(eight, -10, 1)[0] == 6 && RotationCore.facing(eight, 1, -10)[0] == 4 && RotationCore.facing(eight, 1, 10)[0] == 0 && RotationCore.facing(eight, 10, 0)[1] == 0);
