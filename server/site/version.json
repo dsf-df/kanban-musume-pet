@@ -1,6 +1,6 @@
 {
- "versionCode": 10,
- "versionName": "1.6.2",
- "apk": "https://blog.iorzn.com/downloads/kanbanmusume-pet.apk?v=11",
- "changelog": "• 单击统一为「调戏」：随机换表情或动作，并说一句她的台词\n• 按住她来回晃：手机振动，松手后她会头晕（设置里可关）\n• 聊天缺权限或 App 时会给按钮引导；Muse 隧道掉线自动重启，网址变了会通知你复制新设置"
+ "versionCode": 11,
+ "versionName": "1.6.3",
+ "apk": "https://blog.iorzn.com/downloads/kanbanmusume-pet.apk?v=12",
+ "changelog": "• 设置改成分类：首页只列分类，点进去只看这一类的选项\n• 设置首页顶部可直接查看并跳转无障碍、悬浮窗、通知权限"
 }

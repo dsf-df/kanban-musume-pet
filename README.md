@@ -6,7 +6,7 @@
 
 ## 下载安装
 
-- 下载：[kanbanmusume-pet.apk](https://blog.iorzn.com/downloads/kanbanmusume-pet.apk?v=11)，或到 [Releases](https://github.com/dsf-df/kanban-musume-pet/releases) 下载
+- 下载：[kanbanmusume-pet.apk](https://blog.iorzn.com/downloads/kanbanmusume-pet.apk?v=12)，或到 [Releases](https://github.com/dsf-df/kanban-musume-pet/releases) 下载
 - 安装时允许「安装未知来源应用」
 - 打开 App，按提示授权：悬浮窗（必需）、通知、麦克风（语音可选）、无障碍（免费模式 / 代理模式需要）。Android 13+ 开无障碍提示「受限设置」时，先到 设置 → 应用 → 看板娘 → 右上角 ⋮ →「允许受限制的设置」
 
@@ -87,6 +87,11 @@ Muse App 的连接器跑在 Meta 云端，连不到手机本机端口，所以�
 - 单击统一为「调戏」；按住来回晃她 → 手机振动 + 头晕台词（设置「晃动振动」，默认开）
 - 聊天缺什么（无障碍 / 没装 App / 没填 Key）就在气泡里给按钮，不再是死胡同；「直接打开 App」模式的聊天和语音聊天自动走免费模式
 - Muse 隧道掉线会自动重启；网址变了会弹通知，点一下复制新的 Muse 设置
+
+## v1.6.3
+
+- 设置改成分类：首页只有权限快捷入口和 8 个分类，点进去只看这一类的选项；返回键回到设置首页
+- 设置首页顶部：「♿ 无障碍权限」显示已开启 / 未开启，点一下直达系统无障碍设置；另有悬浮窗、通知权限
 
 ![360° 转身](docs/images/turnaround.png)
 

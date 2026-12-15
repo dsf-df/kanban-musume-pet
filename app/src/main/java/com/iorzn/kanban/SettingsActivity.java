@@ -35,13 +35,33 @@ public class SettingsActivity extends Activity {
   private Spinner spTarget; private TextView targetLabel; private EditText etMusePkg; private final List<String> targetIds = new ArrayList<>();
   private static final String[] PROV_IDS = {Chars.P_OPENAI, Chars.P_GEMINI, Chars.P_ANTHROPIC};
   private static final String[] PROV_NAMES = {"OpenAI 兼容（OpenAI / xAI Grok / DeepSeek / 中转站）", "Google Gemini", "Anthropic Claude"};
+  private String page = "home"; private LinearLayout content;
+  static final String[] CAT_IDS = {"chars", "interact", "chat", "lock", "update", "sync", "remote", "about"};
+  static final String[] CAT_NAMES = {"🎭 角色与外观", "👆 互动", "💬 聊天与语音", "🔒 锁屏", "🔄 更新与内容库", "☁️ 云同步", "🛡 远程助手", "ℹ️ 关于"};
+  private static String catTitle(String id) { for (int i = 0; i < CAT_IDS.length; i++) if (CAT_IDS[i].equals(id)) return CAT_NAMES[i]; return "设置"; }
 
   @Override protected void onCreate(Bundle b) {
     super.onCreate(b); st = new Store(this); Chars.reloadCustom(this); customSig = Chars.ids().toString();
-    ScrollView sv = new ScrollView(this); sv.setBackgroundColor(0xFFF6F4FF);
-    LinearLayout l = new LinearLayout(this); l.setOrientation(LinearLayout.VERTICAL); int p = Ui.dp(this, 18); l.setPadding(p, p, p, p); sv.addView(l);
-    l.addView(Ui.title(this, "设置"));
+    if (b != null) page = b.getString("page", "home");
+    buildUi();
+  }
+  @Override protected void onSaveInstanceState(Bundle b) { super.onSaveInstanceState(b); b.putString("page", page); }
+  @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); showPage("home"); }
 
+  /** v1.6.3: settings home (permission quick rows + categories) and one sub-page per category. Every setting keeps its old prefs key. */
+  private void buildUi() {
+    for (java.lang.reflect.Field f : SettingsActivity.class.getDeclaredFields()) { try { if (android.view.View.class.isAssignableFrom(f.getType())) { f.setAccessible(true); f.set(this, null); } } catch (Exception ignored) {} }
+    ScrollView sv = new ScrollView(this); sv.setBackgroundColor(0xFFF6F4FF);
+    content = new LinearLayout(this); content.setOrientation(LinearLayout.VERTICAL); int p = Ui.dp(this, 18); content.setPadding(p, p, p, p); sv.addView(content);
+    setContentView(sv);
+
+    if ("home".equals(page)) { buildHome(); afterBuild(); return; }
+    LinearLayout hd = new LinearLayout(this); hd.setOrientation(LinearLayout.HORIZONTAL); hd.setGravity(android.view.Gravity.CENTER_VERTICAL);
+    android.widget.Button back = Ui.btn(this, "‹ 返回", v -> showPage("home"), false); back.setLayoutParams(new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)); hd.addView(back);
+    TextView t = Ui.title(this, catTitle(page)); t.setPadding(Ui.dp(this, 12), 0, 0, 0); hd.addView(t); content.addView(hd);
+    LinearLayout l = content;
+
+    if ("chat".equals(page)) {
     l.addView(Ui.h2(this, "角色与聊天方式"));
     l.addView(Ui.p(this, "单击她 = 调戏（随机反应加一句台词）；按住她 3 秒 = 语音聊天（对她说话，她回答并朗读）；打字聊天和打开对应 App 在长按菜单里。每个角色可以分别设置聊天方式："));
     l.addView(Ui.p(this, "• 直接打开 App：单击她是调戏（随机反应加一句台词），不再打开 App；长按菜单里的「📱 打开 App」才打开她对应的官方 App（ChatGPT / Gemini / Grok / Claude，没装就打开网页版）。聊天时自动用免费模式，不用 Key。\n• 免费模式（模拟操作）：通过无障碍服务替你在官方 App 里输入、发送并把回复带回气泡（优先小窗打开）。不需要 Key，但需要装好并登录官方 App。实验功能。\n• API：用你自己的 API Key 直接调用模型，最快最稳。Key 只加密保存在本机。\n• 仅桌宠：只换表情说台词，不聊天。"));
@@ -67,14 +87,32 @@ public class SettingsActivity extends Activity {
     l.addView(Ui.p(this, "Muse App 包名（默认 com.facebook.aura，Google Play「Muse from Meta」；一般不用改）"));
     etMusePkg = edit(); etMusePkg.setText(st.musePkg()); l.addView(etMusePkg);
     l.addView(Ui.btn(this, "💾 保存这个角色的设置", v -> save(), true));
+    l.addView(Ui.h2(this, "免费模式 / 代理模式（无障碍服务）说明"));
+    l.addView(Ui.p(this, getString(R.string.a11y_desc)));
+    l.addView(Ui.p(this, "开启步骤：点下面按钮 → 在「已下载的应用 / 已安装的服务」里找到「看板娘·免费模式（模拟操作）」→ 打开 → 确认。\n• 小米/红米：设置 → 更多设置 → 无障碍 → 已下载的应用；还要在 应用设置 里给看板娘开「后台弹出界面」并把省电策略设为「无限制」，否则服务会被系统关掉。\n• 华为/荣耀：设置 → 辅助功能 → 无障碍 → 看板娘；并在 应用启动管理 里允许后台活动。\n• Android 13+ 如果提示「受限设置」：先到 设置 → 应用 → 看板娘 → 右上角 ⋮ →「允许受限制的设置」，再回来开启。"));
+    a11yState = Ui.p(this, ""); l.addView(a11yState);
+    l.addView(Ui.btn(this, "打开系统无障碍设置", v -> openA11ySettings(), false));
+    l.addView(Ui.btn(this, "🐞 调试：打开当前角色的 App，5 秒后导出界面节点", v -> debugDump(), false));
+    l.addView(Ui.btn(this, "📤 分享最近一次导出的节点文件", v -> shareDump(), false));
+    l.addView(Ui.h2(this, "语音与免费模式"));
+    l.addView(sw("朗读她的回复（系统语音，默认开；没装语音引擎时只显示文字）", "tts", true));
+    l.addView(sw("打开聊天时立刻开始听我说话（关掉则只弹出输入框）", "micOnTap", true));
+    l.addView(sw("免费模式：小窗优先（不支持小窗的手机会全屏跳转后自动返回）", "freeform", true));
+    l.addView(sw("菜单里「打开 App」时尝试进入语音/助手入口（部分 App 会没反应，默认关闭）", "voiceEntry", false));
+    l.addView(Ui.p(this, Launch.freeformSupported(this) ? "本机系统报告支持自由窗口（小窗）。" : "本机系统没有报告支持第三方小窗启动，免费模式会全屏打开对方 App，完成后自动切回。"));
+    } else if ("chars".equals(page)) {
+    buildCharsExtra(l);
     l.addView(Ui.btn(this, "🎨 自定义角色（用自己的图片做看板娘 / 导入导出角色包）", v -> startActivity(new Intent(this, CustomPetsActivity.class)), false));
 
+    } else if ("interact".equals(page)) {
     l.addView(Ui.h2(this, "🔀 随机轮换"));
     l.addView(sw("随机轮换表情和动作（每隔 20~60 秒随机换个表情或做个动作，你在和她互动时不会打断）", "idle_on", true));
     l.addView(Ui.p(this, "随机换角色（在自带角色和你做的角色之间轮换）"));
     l.addView(choice("rot_mode", ROT_NAMES, ROT_IDS, "off"));
     l.addView(Ui.btn(this, "☑️ 选择参与轮换的角色（不选 = 全部）", v -> pickPool(), false));
 
+    l.addView(sw("晃动振动：按住她来回晃几下，手机会振动，松手后她会头晕（系统静音或关了触感反馈时不振动）", "shake_vib", true));
+    } else if ("lock".equals(page)) {
     l.addView(Ui.h2(this, "🔒 锁屏显示（默认关闭）"));
     Switch swWall = sw("锁屏壁纸换成看板娘，定时轮换", "lock_wall", false);
     swWall.setOnCheckedChangeListener((b0, on) -> { st.sp().edit().putBoolean("lock_wall", on).apply(); LockScreen.schedule(this); if (on) wallTask(true); });
@@ -92,6 +130,7 @@ public class SettingsActivity extends Activity {
     l.addView(Ui.btn(this, "🛡 锁屏显示权限设置", v -> lockGuide(), false));
     l.addView(Ui.p(this, "按电源键亮屏后，她会出现在锁屏上说一句话；点空白处关闭，几秒后或解锁后自动消失，不会自己点亮屏幕。系统不让直接弹出时，会改成在锁屏上弹一条通知。如果不出现，点上面的「测试锁屏显示」看缺什么。"));
 
+    } else if ("remote".equals(page)) {
     l.addView(Ui.h2(this, "🤖 代理模式大脑"));
     l.addView(Ui.p(this, "代理模式（帮你操作）：长按她 →「🤖 代理模式（帮你操作）」，或在聊天框点 🤖 / 以「/代理」开头，说出要做的事，比如「打开设置把亮度调低」。她会读屏幕、让大模型决定下一步、再用无障碍去点按/输入/滑动，最多 25 步，气泡里随时可以「⏹ 停止代理」。付款、转账、发送消息、删除、安装卸载、输入密码等操作会先停下来请你确认。需要开启下方的无障碍服务。"));
     l.addView(Ui.p(this, "接口类型"));
@@ -149,6 +188,7 @@ public class SettingsActivity extends Activity {
     remoteBox.addView(Ui.btn(this, "📋 复制 settings.json 配置", v -> copy("settings.json", snippet()), false));
     mcpStatus = Ui.p(this, ""); remoteBox.addView(mcpStatus);
 
+    } else if ("update".equals(page)) {
     l.addView(Ui.h2(this, "🔄 更新与内容库"));
     l.addView(sw("启动时自动检查新版本（每天最多一次）", "upd_auto", true));
     l.addView(Ui.btn(this, "🔍 现在检查更新（当前 " + BuildInfo.name(this) + "）", v -> Updater.check(this, true), false));
@@ -160,6 +200,7 @@ public class SettingsActivity extends Activity {
         final String fm = msg; runOnUiThread(() -> { libStatus.setText(fm + "\n" + Library.status(this)); refreshPet(); }); }).start();
     }, false));
 
+    } else if ("sync".equals(page)) {
     l.addView(Ui.h2(this, "☁️ 云同步（默认关闭，不用注册登录）"));
     l.addView(Ui.p(this, "打开后会生成一串只属于你的「同步码」，把设置和聊天记忆在手机上加密后备份到博客服务器（服务器看不到内容）。换手机时在新手机输入同步码即可恢复。不会同步 API Key、远程助手开关和访问密钥。同步码就是唯一的钥匙：请自己保存好，丢了就找不回备份，被别人拿到就能读取你的备份。"));
     syncStatus = Ui.p(this, ""); syncStatus.setTextIsSelectable(true); l.addView(syncStatus);
@@ -173,59 +214,168 @@ public class SettingsActivity extends Activity {
         .setNegativeButton("取消", null).setPositiveButton("删除", (d, w) -> syncTask(() -> CloudSync.deleteRemote(this))).show(), false));
     l.addView(Ui.btn(this, "🧹 清空本机聊天记忆", v -> { st.clearHistory(); refreshPet(); toast("已清空（云端要下次备份后才更新）"); }, false));
 
-    l.addView(Ui.h2(this, "通用"));
-    l.addView(sw("朗读她的回复（系统语音，默认开；没装语音引擎时只显示文字）", "tts", true));
-    l.addView(sw("打开聊天时立刻开始听我说话（关掉则只弹出输入框）", "micOnTap", true));
-    l.addView(sw("免费模式：小窗优先（不支持小窗的手机会全屏跳转后自动返回）", "freeform", true));
-    l.addView(sw("菜单里「打开 App」时尝试进入语音/助手入口（部分 App 会没反应，默认关闭）", "voiceEntry", false));
+    } else if ("about".equals(page)) {
+    buildAbout(l);
+    } else {
+      page = "home"; buildHome();
+    }
+    afterBuild();
+  }
+
+  // ---------------- home ----------------
+  private final List<TextView> catSubs = new ArrayList<>(); private final List<TextView> permStates = new ArrayList<>(); private TextView restrictedHint;
+  private LinearLayout card(int color) {
+    LinearLayout c = new LinearLayout(this); c.setOrientation(LinearLayout.VERTICAL); int p = Ui.dp(this, 14); c.setPadding(p, Ui.dp(this, 10), p, Ui.dp(this, 10));
+    android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable(); g.setCornerRadius(Ui.dp(this, 14)); g.setColor(color); c.setBackground(g);
+    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT); lp.setMargins(0, Ui.dp(this, 5), 0, Ui.dp(this, 5)); c.setLayoutParams(lp);
+    return c;
+  }
+  private LinearLayout row(LinearLayout parent, String title, String sub, int bg, Runnable tap) {
+    LinearLayout c = card(bg); c.setOrientation(LinearLayout.HORIZONTAL); c.setGravity(android.view.Gravity.CENTER_VERTICAL);
+    LinearLayout txt = new LinearLayout(this); txt.setOrientation(LinearLayout.VERTICAL);
+    TextView t = new TextView(this); t.setText(title); t.setTextSize(16); t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD); t.setTextColor(0xFF2b2b45); txt.addView(t);
+    TextView s = Ui.p(this, sub); txt.addView(s);
+    txt.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)); c.addView(txt);
+    TextView arrow = new TextView(this); arrow.setText("›"); arrow.setTextSize(24); arrow.setTextColor(0xFF7b6cff); c.addView(arrow);
+    c.setClickable(true); c.setOnClickListener(v -> tap.run()); parent.addView(c); return c;
+  }
+  private void buildHome() {
+    catSubs.clear(); permStates.clear();
+    content.addView(Ui.title(this, "设置"));
+    content.addView(Ui.p(this, "常用权限"));
+    LinearLayout a = row(content, "♿ 无障碍权限", "", 0xFFFFFFFF, this::openA11ySettings); permStates.add((TextView) ((LinearLayout) a.getChildAt(0)).getChildAt(1));
+    restrictedHint = Ui.p(this, "Android 13+ 如果打开时提示「受限设置」：先到 设置 → 应用 → 看板娘 → 右上角 ⋮ →「允许受限制的设置」，再回来开启。"); restrictedHint.setTextColor(0xFFb06000); content.addView(restrictedHint);
+    LinearLayout o = row(content, "🪟 悬浮窗权限（显示在其他应用上层）", "", 0xFFFFFFFF, () -> LockScreen.openOverlaySettings(this)); permStates.add((TextView) ((LinearLayout) o.getChildAt(0)).getChildAt(1));
+    LinearLayout n = row(content, "🔔 通知权限", "", 0xFFFFFFFF, this::openNotifSettings); permStates.add((TextView) ((LinearLayout) n.getChildAt(0)).getChildAt(1));
+    content.addView(Ui.h2(this, "分类"));
+    for (int i = 0; i < CAT_IDS.length; i++) { final String id = CAT_IDS[i]; LinearLayout c = row(content, CAT_NAMES[i], "", 0xFFFFFFFF, () -> showPage(id)); catSubs.add((TextView) ((LinearLayout) c.getChildAt(0)).getChildAt(1)); }
+    refreshHome();
+  }
+  private boolean overlayOk() { return Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this); }
+  private boolean notifOk() {
+    try { if (!((android.app.NotificationManager) getSystemService(NOTIFICATION_SERVICE)).areNotificationsEnabled()) return false; } catch (Exception ignored) {}
+    return Build.VERSION.SDK_INT < 33 || checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED;
+  }
+  private void refreshHome() {
+    if (!"home".equals(page) || permStates.size() < 3) return;
+    boolean a11y = Store.a11yOn(this);
+    permStates.get(0).setText(a11y ? "✅ 已开启" : "❌ 未开启（免费模式聊天、代理模式、Muse 操控需要）· 点这里去开启");
+    permStates.get(0).setTextColor(a11y ? 0xFF2e7d32 : 0xFFc62828);
+    restrictedHint.setVisibility(!a11y && Build.VERSION.SDK_INT >= 33 ? View.VISIBLE : View.GONE);
+    boolean ov = overlayOk(); permStates.get(1).setText(ov ? "✅ 已开启" : "❌ 未开启（没有它桌宠显示不出来）· 点这里去开启"); permStates.get(1).setTextColor(ov ? 0xFF2e7d32 : 0xFFc62828);
+    boolean nt = notifOk(); permStates.get(2).setText(nt ? "✅ 已开启" : "❌ 未开启（前台服务通知、锁屏后备通知需要）· 点这里去开启"); permStates.get(2).setTextColor(nt ? 0xFF2e7d32 : 0xFFc62828);
+    for (int i = 0; i < catSubs.size(); i++) catSubs.get(i).setText(summary(CAT_IDS[i]));
+  }
+  private String summary(String id) {
+    android.content.SharedPreferences sp = st.sp();
+    switch (id) {
+      case "chars": { Chars.Ch c = Chars.get(st.charId()); int custom = Math.max(0, Chars.ALL.size() - Chars.BUILTIN.size()); return "当前：" + c.name + " · 大小 " + st.sizeDp() + "dp" + (custom > 0 ? " · 自定义 " + custom + " 个" : ""); }
+      case "interact": { String rm = sp.getString("rot_mode", "off"); int ri = java.util.Arrays.asList(ROT_IDS).indexOf(rm);
+        return "表情动作轮换 " + (sp.getBoolean("idle_on", true) ? "开" : "关") + " · 晃动振动 " + (sp.getBoolean("shake_vib", true) ? "开" : "关") + " · 换角色 " + (ri > 0 ? ROT_NAMES[ri] : "关"); }
+      case "chat": { Chars.Ch c = Chars.get(st.charId()); String m = st.mode(c); String mn = Store.M_API.equals(m) ? "API" : Store.M_FREE.equals(m) ? "免费模式" : Store.M_NONE.equals(m) ? "仅桌宠" : "直接打开 App";
+        return c.name + "：" + mn + " · 朗读 " + (sp.getBoolean("tts", true) ? "开" : "关"); }
+      case "lock": return "锁屏壁纸 " + (sp.getBoolean("lock_wall", false) ? "开" : "关") + " · 亮屏显示 " + (sp.getBoolean("lock_show", false) ? "开" : "关");
+      case "update": return "当前 " + BuildInfo.name(this) + " · 自动检查 " + (sp.getBoolean("upd_auto", true) ? "开" : "关");
+      case "sync": return CloudSync.enabled(this) ? "已开启" : "已关闭（默认）";
+      case "remote": return st.remoteAllowed() ? "⚠️ 已允许" + (McpService.tunnelWanted() ? " · 隧道开着" : "") : "已关闭（默认）";
+      default: return "版本 " + BuildInfo.name(this) + " · 协议与制作";
+    }
+  }
+  /** Leaving a sub-page keeps what was typed but not saved yet (API settings need their own 保存 button, as before). */
+  private void leavePage() {
+    if (etMusePkg != null) st.setMusePkg(etMusePkg.getText().toString());
+    if (etMcpPort != null && applyMcpFields()) restartMcp();
+  }
+  private void showPage(String id) { leavePage(); page = id; buildUi(); refreshAll(); }
+  @Override @SuppressWarnings("deprecation") public void onBackPressed() { if (!"home".equals(page)) { showPage("home"); return; } super.onBackPressed(); }
+
+  private void openA11ySettings() {
+    String cn = new android.content.ComponentName(this, DriveService.class).flattenToString();
+    try { startActivity(new Intent("android.settings.ACCESSIBILITY_DETAILS_SETTINGS").putExtra(Intent.EXTRA_COMPONENT_NAME, cn)); toast("找到「看板娘·免费模式」并打开"); return; } catch (Exception ignored) {}
+    try { startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); toast("在「已下载的应用 / 已安装的服务」里找到「看板娘·免费模式」并打开"); } catch (Exception e) { toast("打不开无障碍设置，请手动到 系统设置 → 无障碍"); }
+  }
+  private void openNotifSettings() {
+    try { if (Build.VERSION.SDK_INT >= 26) { startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName())); return; } } catch (Exception ignored) {}
+    LockScreen.openAppDetails(this);
+  }
+
+  // ---------------- 角色与外观 ----------------
+  private void buildCharsExtra(LinearLayout l) {
+    l.addView(Ui.p(this, "当前角色"));
+    Spinner sp = new Spinner(this); List<String> ns = new ArrayList<>(); for (Chars.Ch c : Chars.ALL) ns.add(c.name + "（" + c.tag + "）"); sp.setAdapter(adapter(ns)); sp.setSelection(Chars.index(Chars.get(st.charId()).id)); l.addView(sp);
+    sp.post(() -> sp.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+      @Override public void onItemSelected(AdapterView<?> a, View v, int i, long id) { if (i < Chars.ALL.size() && !Chars.ALL.get(i).id.equals(st.charId())) { st.setChar(Chars.ALL.get(i).id); refreshPet(); } }
+      @Override public void onNothingSelected(AdapterView<?> a) {}
+    }));
+    l.addView(Ui.p(this, "大小（长按她 →「📏 大小」也能改）"));
+    LinearLayout sz = new LinearLayout(this); sz.setOrientation(LinearLayout.HORIZONTAL); l.addView(sz);
+    int[] vals = {110, 150, 200}; String[] nm = {"小", "中", "大"};
+    for (int i = 0; i < 3; i++) { final int v0 = vals[i]; android.widget.Button b = Ui.btn(this, nm[i] + (st.sizeDp() == v0 ? " ✓" : ""), v -> { st.setSize(v0); refreshPet(); buildUi(); refreshAll(); }, st.sizeDp() == v0);
+      LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f); lp.setMargins(Ui.dp(this, 3), Ui.dp(this, 4), Ui.dp(this, 3), Ui.dp(this, 4)); b.setLayoutParams(lp); sz.addView(b); }
     l.addView(sw("自动轮换姿势（每 9 秒）", "autopose", true));
-    l.addView(sw("晃动振动：按住她来回晃几下，手机会振动，松手后她会头晕（系统静音或关了触感反馈时不振动）", "shake_vib", true));
-    l.addView(Ui.p(this, Launch.freeformSupported(this) ? "本机系统报告支持自由窗口（小窗）。" : "本机系统没有报告支持第三方小窗启动，免费模式会全屏打开对方 App，完成后自动切回。"));
+  }
 
-    l.addView(Ui.h2(this, "免费模式 / 代理模式（无障碍服务）说明"));
-    l.addView(Ui.p(this, getString(R.string.a11y_desc)));
-    l.addView(Ui.p(this, "开启步骤：点下面按钮 → 在「已下载的应用 / 已安装的服务」里找到「看板娘·免费模式（模拟操作）」→ 打开 → 确认。\n• 小米/红米：设置 → 更多设置 → 无障碍 → 已下载的应用；还要在 应用设置 里给看板娘开「后台弹出界面」并把省电策略设为「无限制」，否则服务会被系统关掉。\n• 华为/荣耀：设置 → 辅助功能 → 无障碍 → 看板娘；并在 应用启动管理 里允许后台活动。\n• Android 13+ 如果提示「受限设置」：先到 设置 → 应用 → 看板娘 → 右上角 ⋮ →「允许受限制的设置」，再回来开启。"));
-    a11yState = Ui.p(this, ""); l.addView(a11yState);
-    l.addView(Ui.btn(this, "打开系统无障碍设置", v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)), false));
-    l.addView(Ui.btn(this, "🐞 调试：打开当前角色的 App，5 秒后导出界面节点", v -> debugDump(), false));
-    l.addView(Ui.btn(this, "📤 分享最近一次导出的节点文件", v -> shareDump(), false));
-    setContentView(sv);
+  // ---------------- 关于 ----------------
+  private void buildAbout(LinearLayout l) {
+    l.addView(Ui.p(this, "看板娘 " + BuildInfo.name(this) + "（versionCode " + BuildInfo.code(this) + "）"));
+    l.addView(Ui.btn(this, "🔍 检查更新", v -> Updater.check(this, true), false));
+    l.addView(Ui.btn(this, "🌐 博客 blog.iorzn.com", v -> { try { startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://blog.iorzn.com"))); } catch (Exception e) { toast("没有浏览器"); } }, false));
+    l.addView(Ui.h2(this, "协议"));
+    l.addView(Ui.p(this, "代码采用 PolyForm Noncommercial 1.0.0，禁止商用；个人学习、修改、非商业分享随意。角色立绘版权归 blog.iorzn.com 所有，不在授权范围内。\n安装包内置 cloudflared（Copyright Cloudflare, Inc.，Apache License 2.0）。"));
+    l.addView(Ui.h2(this, "制作"));
+    l.addView(Ui.p(this, "代码 by Grok（Grok Bot）· 角色图片 by GPT · 视频 by Gemini"));
+  }
 
-    spChar.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-      @Override public void onItemSelected(AdapterView<?> a, View v, int i, long id) { cur = Chars.ALL.get(i); load(); }
-      @Override public void onNothingSelected(AdapterView<?> a) {}
-    });
-    spMode.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-      @Override public void onItemSelected(AdapterView<?> a, View v, int i, long id) { updateModeUi(); }
-      @Override public void onNothingSelected(AdapterView<?> a) {}
-    });
-    spTarget.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-      @Override public void onItemSelected(AdapterView<?> a, View v, int i, long id) { updateModeUi(); }
-      @Override public void onNothingSelected(AdapterView<?> a) {}
-    });
-    spProv.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-      @Override public void onItemSelected(AdapterView<?> a, View v, int i, long id) { hints(); }
-      @Override public void onNothingSelected(AdapterView<?> a) {}
-    });
-    spAg.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-      @Override public void onItemSelected(AdapterView<?> a, View v, int i, long id) {
-        if (agLoaded >= 0 && i != agLoaded) { etAgBase.setText(""); etAgModel.setText(""); agLoaded = i; }
-        agHints();
-      }
-      @Override public void onNothingSelected(AdapterView<?> a) {}
-    });
-    cur = Chars.get(st.charId()); spChar.setSelection(Chars.index(cur.id)); load(); loadAgent();
-    swMcp.setChecked(st.mcpEnabled() && McpService.running); swMcpLan.setChecked(st.mcpLan()); etMcpPort.setText(String.valueOf(st.mcpPort()));
-    swMcp.setOnCheckedChangeListener((b0, on) -> { if (on && !st.remoteAllowed()) { swMcp.setChecked(false); toast("请先打开「允许远程助手」"); return; } applyMcpFields(); st.setMcpEnabled(on); if (on) McpService.start(this); else McpService.stop(this); tick.postDelayed(this::refreshMcp, 600); });
-    swMcpLan.setOnCheckedChangeListener((b0, on) -> { st.setMcpLan(on); restartMcp(); refreshMcp(); });
-    refreshMcp();
-    swRemote.setOnCheckedChangeListener((b0, on) -> {
-      if (remoteSyncing) return;
-      if (!on) { RemoteGate.turnAllOff(this); syncRemoteUi(); toast("已关闭远程助手"); return; }
-      remoteSyncing = true; swRemote.setChecked(false); remoteSyncing = false;
-      RemoteGate.askEnable(this, ok -> { if (ok) toast("已允许远程助手"); syncRemoteUi(); });
-    });
+  /** Wire listeners and load values for whatever page is showing (widgets of other pages are null). */
+  private void afterBuild() {
+    if (spChar != null) {
+      spChar.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+        @Override public void onItemSelected(AdapterView<?> a, View v, int i, long id) { cur = Chars.ALL.get(i); load(); }
+        @Override public void onNothingSelected(AdapterView<?> a) {}
+      });
+      spMode.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+        @Override public void onItemSelected(AdapterView<?> a, View v, int i, long id) { updateModeUi(); }
+        @Override public void onNothingSelected(AdapterView<?> a) {}
+      });
+      spTarget.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+        @Override public void onItemSelected(AdapterView<?> a, View v, int i, long id) { updateModeUi(); }
+        @Override public void onNothingSelected(AdapterView<?> a) {}
+      });
+      spProv.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+        @Override public void onItemSelected(AdapterView<?> a, View v, int i, long id) { hints(); }
+        @Override public void onNothingSelected(AdapterView<?> a) {}
+      });
+      cur = Chars.get(st.charId()); spChar.setSelection(Chars.index(cur.id)); load();
+    }
+    if (spAg != null) {
+      spAg.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+        @Override public void onItemSelected(AdapterView<?> a, View v, int i, long id) {
+          if (agLoaded >= 0 && i != agLoaded) { etAgBase.setText(""); etAgModel.setText(""); agLoaded = i; }
+          agHints();
+        }
+        @Override public void onNothingSelected(AdapterView<?> a) {}
+      });
+      loadAgent();
+    }
+    if (swMcp != null) {
+      swMcp.setChecked(st.mcpEnabled() && McpService.running); swMcpLan.setChecked(st.mcpLan()); etMcpPort.setText(String.valueOf(st.mcpPort()));
+      swMcp.setOnCheckedChangeListener((b0, on) -> { if (on && !st.remoteAllowed()) { swMcp.setChecked(false); toast("请先打开「允许远程助手」"); return; } applyMcpFields(); st.setMcpEnabled(on); if (on) McpService.start(this); else McpService.stop(this); tick.postDelayed(this::refreshMcp, 600); });
+      swMcpLan.setOnCheckedChangeListener((b0, on) -> { st.setMcpLan(on); restartMcp(); refreshMcp(); });
+      refreshMcp();
+    }
+    if (swRemote != null) {
+      swRemote.setOnCheckedChangeListener((b0, on) -> {
+        if (remoteSyncing) return;
+        if (!on) { RemoteGate.turnAllOff(this); syncRemoteUi(); toast("已关闭远程助手"); return; }
+        remoteSyncing = true; swRemote.setChecked(false); remoteSyncing = false;
+        RemoteGate.askEnable(this, ok -> { if (ok) toast("已允许远程助手"); syncRemoteUi(); });
+      });
+    }
     syncRemoteUi();
+  }
+  private void refreshAll() {
+    syncRemoteUi(); refreshSync(); refreshHome();
+    if (a11yState != null) a11yState.setText(Store.a11yOn(this) ? "✅ 无障碍服务已开启" : "⚠️ 无障碍服务未开启（免费模式、代理模式不可用）");
   }
   private void syncRemoteUi() {
     if (swRemote == null) return;
@@ -240,7 +390,7 @@ public class SettingsActivity extends Activity {
   private final Runnable mcpTick = new Runnable() { @Override public void run() { refreshMcp(); tick.postDelayed(this, 2000); } };
   @Override protected void onPause() { super.onPause(); CloudSync.autoBackup(this, 2 * 60_000L); tick.removeCallbacks(mcpTick); if (etMcpPort != null && applyMcpFields()) restartMcp(); }
   private String customSig = "";
-  @Override protected void onResume() { super.onResume(); Chars.reloadCustom(this); if (!customSig.equals(Chars.ids().toString())) { customSig = Chars.ids().toString(); List<String> ns = new ArrayList<>(); for (Chars.Ch c : Chars.ALL) ns.add(c.name + "（" + c.tag + "）"); spChar.setAdapter(adapter(ns)); cur = Chars.get(cur.id); spChar.setSelection(Chars.index(cur.id)); load(); } syncRemoteUi(); refreshSync(); tick.removeCallbacks(mcpTick); tick.post(mcpTick); if (a11yState != null) a11yState.setText(Store.a11yOn(this) ? "✅ 无障碍服务已开启" : "⚠️ 无障碍服务未开启（免费模式、代理模式不可用）"); }
+  @Override protected void onResume() { super.onResume(); Chars.reloadCustom(this); if (!customSig.equals(Chars.ids().toString())) { customSig = Chars.ids().toString(); if ("chars".equals(page)) { buildUi(); refreshAll(); } if (spChar != null) { List<String> ns = new ArrayList<>(); for (Chars.Ch c : Chars.ALL) ns.add(c.name + "（" + c.tag + "）"); spChar.setAdapter(adapter(ns)); cur = Chars.get(cur.id); spChar.setSelection(Chars.index(cur.id)); load(); } } refreshAll(); tick.removeCallbacks(mcpTick); tick.post(mcpTick); }
 
   private TextView wallStatus;
   private static final String[] ROT_IDS = {"off", "unlock", "15", "30", "60", "180", "1440"};
@@ -310,6 +460,7 @@ public class SettingsActivity extends Activity {
   private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
 
   private void load() {
+    if (spMode == null || cur == null) return;
     modeIds.clear(); List<String> labels = new ArrayList<>();
     modeIds.add(Store.M_OPEN); labels.add("直接打开 App（App 入口在长按菜单，聊天走免费模式）"); modeIds.add(Store.M_FREE); labels.add("免费模式（模拟操作 App）");
     targetIds.clear(); List<String> tl = new ArrayList<>();
