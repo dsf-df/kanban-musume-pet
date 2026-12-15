@@ -152,6 +152,7 @@ public class PetService extends Service {
     petRoot = new FrameLayout(this);
     pet = new ImageView(this); pet.setAdjustViewBounds(true); pet.setScaleType(ImageView.ScaleType.FIT_CENTER);
     petRoot.addView(pet, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, dp(st.sizeDp())));
+    ring = new HoldRing(this); petRoot.addView(ring, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
     pet.setImageBitmap(bmp(ch.body(0)));
     petLp = new WindowManager.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, overlayType(),
         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS, PixelFormat.TRANSLUCENT);
@@ -173,14 +174,15 @@ public class PetService extends Service {
       float dx, dy; int sx, sy;
       @Override public boolean onTouch(View v, MotionEvent e) {
         switch (e.getActionMasked()) {
-          case MotionEvent.ACTION_DOWN: dragging = false; dx = e.getRawX(); dy = e.getRawY(); sx = petLp.x; sy = petLp.y; lastMoveX = dx; lastMoveY = dy; break;
+          case MotionEvent.ACTION_DOWN: dragging = false; holdStart(); dx = e.getRawX(); dy = e.getRawY(); sx = petLp.x; sy = petLp.y; lastMoveX = dx; lastMoveY = dy; break;
           case MotionEvent.ACTION_MOVE:
             if (!dragging && (Math.abs(e.getRawX() - dx) > slop * 1.5f || Math.abs(e.getRawY() - dy) > slop * 1.5f)) {
-              dragging = true; MotionEvent c = MotionEvent.obtain(e); c.setAction(MotionEvent.ACTION_CANCEL); gd.onTouchEvent(c); c.recycle();
+              dragging = true; holdCancel(); MotionEvent c = MotionEvent.obtain(e); c.setAction(MotionEvent.ACTION_CANCEL); gd.onTouchEvent(c); c.recycle();
             }
             if (dragging) { faceMove(e); petLp.x = (int) (sx + e.getRawX() - dx); petLp.y = (int) (sy + e.getRawY() - dy); wm.updateViewLayout(petRoot, petLp); placePanel(); return true; }
             break;
           case MotionEvent.ACTION_UP: case MotionEvent.ACTION_CANCEL:
+            holdCancel(); if (holdFired) { holdFired = false; gd.onTouchEvent(e); return true; }
             if (dragging) { dragging = false; snap(true); h.removeCallbacks(faceFront); h.postDelayed(faceFront, 700); return true; }
         }
         if (!dragging) gd.onTouchEvent(e);
@@ -331,7 +333,7 @@ public class PetService extends Service {
       String a = i == null ? "" : String.valueOf(i.getAction());
       if (Intent.ACTION_SCREEN_ON.equals(a) && LockScreen.showOn(PetService.this)) {
         KeyguardManager km = (KeyguardManager) getSystemService(KEYGUARD_SERVICE);
-        if (km != null && km.isKeyguardLocked()) try { startActivity(new Intent(PetService.this, LockPetActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION)); } catch (Exception ignored) {}
+        h.postDelayed(() -> { KeyguardManager k2 = (KeyguardManager) getSystemService(KEYGUARD_SERVICE); if (k2 != null && k2.isKeyguardLocked()) LockScreen.show(PetService.this, false); }, 350);
       } else if (Intent.ACTION_USER_PRESENT.equals(a) && "unlock".equals(st.sp().getString("rot_mode", "off"))) rotateNow();
     } };
     IntentFilter f = new IntentFilter(Intent.ACTION_SCREEN_ON); f.addAction(Intent.ACTION_USER_PRESENT);
@@ -439,21 +441,83 @@ public class PetService extends Service {
     reactUntil = System.currentTimeMillis() + 8000;
     menuBox.setVisibility(View.GONE);
     if (agent != null) { bubbleBox.setVisibility(View.VISIBLE); agentRow.setVisibility(View.VISIBLE); refreshPanel(); if (!agentAsking) Toast.makeText(this, "代理模式进行中，点「⏹ 停止代理」可以随时停下", Toast.LENGTH_SHORT).show(); else openChat(false); return; }
+    tease();
+  }
+
+  /** Start a chat (from the menu 💬). Single tap no longer chats or opens anything: it teases. */
+  private void startChat() {
     String m = st.mode(ch);
-    if (Store.M_OPEN.equals(m)) {
-      String ap = st.appPkg(ch), an = st.appName(ch);
-      if (!Launch.installed(this, ap)) { say("手机上还没装 " + an + " App 哦～先去应用商店装一个吧。", -1, 4500); return; }
-      say("帮你打开 " + an + " 啦～", -1, 2500);
-      if (!Launch.openApp(this, ap, st.sp().getBoolean("voiceEntry", true))) say("打不开 " + an + "…", -1, 3000);
-      return;
-    }
     if (Store.M_API.equals(m) && !st.hasKey(ch)) { say("还没设置 " + ch.name + " 的 API Key～长按我 → 设置，填好就能聊天啦。", -1, 5000); return; }
     if (Store.M_FREE.equals(m)) {
       if (!Store.a11yOn(this) || DriveService.instance == null) { say("免费模式要先开启无障碍服务：长按我 → 设置 → 开启「看板娘·免费模式」。", -1, 5500); return; }
       if (!Launch.installed(this, st.appPkg(ch))) { say("手机上还没装 " + st.appName(ch) + " App（或没登录），免费模式用不了～", -1, 4500); return; }
     }
-    if (Store.M_NONE.equals(m)) { nextExpression(); return; }
     openChat(st.micOnTap());
+  }
+
+  // ---------------- 调戏（单击） ----------------
+  private final List<Long> tapTimes = new ArrayList<>();
+  private int faceByName(String mood) {
+    for (int i = 0; i < ch.faceNames.length && i < ch.faces; i++) if (ch.faceNames[i].contains(mood) || mood.contains(ch.faceNames[i])) return i;
+    return -1;
+  }
+  private void tease() {
+    long now = System.currentTimeMillis(); tapTimes.add(now); while (tapTimes.size() > 12) tapTimes.remove(0);
+    boolean rapid = Tease.rapid(tapTimes, now, 5000, 4);
+    reactUntil = now + 9000; stopAction();
+    Tease.Line l = Tease.pick(ch.id, rapid, rnd);
+    int f = faceByName(l.mood); if (f < 0 && ch.faces > 1) f = RotationCore.nextIndex(face, ch.faces, rnd);
+    List<String> acts = actionNames();
+    if (acts.size() > 1 && rnd.nextBoolean()) playAction(1 + rnd.nextInt(acts.size() - 1)); // skip 转一圈, it takes too long for a poke
+    else { exprOnBody(Math.max(0, f), 4500); if (ch.bodies > 1 && !(ch instanceof CustomPets.CustomCh)) setBody(RotationCore.nextIndex(body, ch.bodies, rnd)); }
+    say(l.text, f, 4500);
+  }
+
+  // ---------------- 按住 3 秒打开 App ----------------
+  static final long HOLD_MS = 3000;
+  private HoldRing ring; private android.animation.ValueAnimator holdAnim; private boolean holdFired = false; private TextView holdHint;
+  static final class HoldRing extends View {
+    float p = 0; final android.graphics.Paint pa = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG), bg = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+    HoldRing(Context c) { super(c); float d = c.getResources().getDisplayMetrics().density; pa.setStyle(android.graphics.Paint.Style.STROKE); pa.setStrokeWidth(5 * d); pa.setColor(0xFF7B6CFF); pa.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+      bg.setStyle(android.graphics.Paint.Style.STROKE); bg.setStrokeWidth(5 * d); bg.setColor(0x33FFFFFF); setVisibility(GONE); }
+    @Override protected void onDraw(android.graphics.Canvas c) {
+      float m = pa.getStrokeWidth(), sz = Math.min(getWidth(), getHeight()) - m * 2; if (sz <= 0) return;
+      float l = (getWidth() - sz) / 2f, t = (getHeight() - sz) / 2f; android.graphics.RectF r = new android.graphics.RectF(l, t, l + sz, t + sz);
+      c.drawArc(r, 0, 360, false, bg); c.drawArc(r, -90, 360f * p, false, pa);
+    }
+  }
+  private boolean holdTargetOk() { return !ch.app.isEmpty() && agent == null; }
+  private void holdStart() {
+    holdCancel(); holdFired = false; if (!holdTargetOk()) return;
+    holdAnim = android.animation.ValueAnimator.ofFloat(0f, 1f); holdAnim.setDuration(HOLD_MS); holdAnim.setInterpolator(new android.view.animation.LinearInterpolator());
+    final String an = st.appName(ch);
+    holdAnim.addUpdateListener(a -> {
+      float v = (float) a.getAnimatedValue(); ring.p = v; ring.setVisibility(v > 0.15f ? View.VISIBLE : View.GONE); ring.invalidate();
+      if (holdHint != null && menuBox.getVisibility() == View.VISIBLE) holdHint.setText("继续按住 " + (int) Math.ceil((1 - v) * HOLD_MS / 1000.0) + " 秒打开 " + an + "…（拖动或松手取消）");
+    });
+    holdAnim.addListener(new android.animation.AnimatorListenerAdapter() {
+      boolean cancelled = false;
+      @Override public void onAnimationCancel(android.animation.Animator a) { cancelled = true; }
+      @Override public void onAnimationEnd(android.animation.Animator a) { if (cancelled) return; ring.setVisibility(View.GONE); holdFired = true; holdDone(); }
+    });
+    holdAnim.start();
+  }
+  private void holdCancel() {
+    if (holdAnim != null) { android.animation.ValueAnimator a = holdAnim; holdAnim = null; a.cancel(); }
+    if (ring != null) ring.setVisibility(View.GONE);
+  }
+  private void holdDone() { holdAnim = null; menuBox.setVisibility(View.GONE); refreshPanel(); openCharApp(); }
+
+  /** Opens this character's official app, or its web page if the app isn't installed / can't start. Says what happened. */
+  private void openCharApp() {
+    reactUntil = System.currentTimeMillis() + 8000;
+    if (ch.app.isEmpty()) { say(ch.name + " 没有对应的官方 App 哦～点她会被调戏，长按菜单里可以聊天。", -1, 4500); return; }
+    String pkg = st.appPkg(ch), an = st.appName(ch);
+    boolean had = Launch.installed(this, pkg);
+    int r = Launch.openOrWeb(this, pkg, st.sp().getBoolean("voiceEntry", false));
+    if (r == Launch.OPENED_APP) say("帮你打开 " + an + " 啦～", -1, 2500);
+    else if (r == Launch.OPENED_WEB) say((had ? "打不开 " + an + " App，" : "手机上没装 " + an + " App，") + "帮你打开网页版啦～", -1, 3500);
+    else say("打不开 " + an + "…" + (had ? "系统可能不让桌宠从后台弹出界面：到 系统设置 → 应用 → 看板娘 → 权限，打开「后台弹出界面」。" : "也没有网页版，先去应用商店装一个吧。"), -1, 7000);
   }
 
   private void nextExpression() {
@@ -478,13 +542,17 @@ public class PetService extends Service {
     addRow(btn("📏 大小", v -> sizeMenu()), btn("🔄 转一圈", v -> { menuBox.setVisibility(View.GONE); refreshPanel(); spin(); }), btn("🎬 动作", v -> actionMenu()));
     addRow(btn("⚙️ 设置", v -> { menuBox.setVisibility(View.GONE); refreshPanel(); startActivity(new Intent(this, SettingsActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }),
         btn("🙈 隐藏", v -> stopSelf()));
+    if (!ch.app.isEmpty()) addRow(btn("📱 打开 " + st.appName(ch), v -> { menuBox.setVisibility(View.GONE); refreshPanel(); openCharApp(); }));
     addRow(btn("🐞 调试：导出当前界面节点", v -> { menuBox.setVisibility(View.GONE); refreshPanel(); dumpNodes(); }));
+    holdHint = null;
+    if (!ch.app.isEmpty()) { holdHint = new TextView(this); holdHint.setTextSize(11); holdHint.setTextColor(Color.parseColor("#7b6cff")); holdHint.setPadding(dp(4), dp(4), dp(4), 0);
+      holdHint.setText("按住她 3 秒可直接打开 " + st.appName(ch)); menuBox.addView(holdHint); }
     menuBox.setVisibility(View.VISIBLE); refreshPanel();
   }
   private void onTapChat() {
     String m = st.mode(ch);
-    if (Store.M_API.equals(m) || Store.M_FREE.equals(m)) onTap();
-    else say("现在是「" + (Store.M_OPEN.equals(m) ? "直接打开 App" : "仅桌宠") + "」模式，在 设置 里把 " + ch.name + " 改成 API 或 免费模式 就能在这里聊天～", -1, 5500);
+    if (Store.M_API.equals(m) || Store.M_FREE.equals(m)) startChat();
+    else say("现在是「" + (Store.M_OPEN.equals(m) ? "不聊天（按住 3 秒打开 App）" : "仅桌宠") + "」模式，在 设置 里把 " + ch.name + " 改成 API 或 免费模式 就能在这里聊天～", -1, 5500);
   }
   private void addRow(View... vs) {
     LinearLayout r = new LinearLayout(this); r.setOrientation(LinearLayout.HORIZONTAL);

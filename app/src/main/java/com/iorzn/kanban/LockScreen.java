@@ -1,6 +1,15 @@
 package com.iorzn.kanban;
 
 import android.app.AlarmManager;
+import android.app.KeyguardManager;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.PowerManager;
+import android.provider.Settings;
 import android.app.PendingIntent;
 import android.app.WallpaperManager;
 import android.content.BroadcastReceiver;
@@ -74,15 +83,107 @@ public final class LockScreen {
     float aw = art.getWidth() * k, ah = art.getHeight() * k, left = (w - aw) / 2f, top = h - ah - h * 0.08f;
     Paint pp = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
     cv.drawBitmap(art, null, new RectF(left, top, left + aw, top + ah), pp); art.recycle();
+    int before = Build.VERSION.SDK_INT >= 24 ? wm.getWallpaperId(WallpaperManager.FLAG_LOCK) : 0;
     if (Build.VERSION.SDK_INT >= 24) wm.setBitmap(out, null, true, WallpaperManager.FLAG_LOCK); else wm.setBitmap(out);
+    int after = Build.VERSION.SDK_INT >= 24 ? wm.getWallpaperId(WallpaperManager.FLAG_LOCK) : 1;
     out.recycle();
+    if (after == before) { sp.edit().putString("lock_wall_last", ch.id).apply(); return "系统没有接受新的锁屏壁纸（" + ch.name + "）。多半是系统的主题 / 杂志锁屏接管了：请到 系统设置 → 锁屏 把它换回普通壁纸"; }
     sp.edit().putString("lock_wall_last", ch.id).putLong("lock_wall_time", System.currentTimeMillis()).apply();
-    return "锁屏壁纸已换成 " + ch.name;
+    return "锁屏壁纸已换成 " + ch.name + "。如果锁屏上没变，是系统主题锁屏盖住了，请在系统设置里换回默认锁屏";
   }
 
   public static void clearWallpaper(Context c) throws Exception {
     WallpaperManager wm = WallpaperManager.getInstance(c.getApplicationContext());
     if (Build.VERSION.SDK_INT >= 24) wm.clear(WallpaperManager.FLAG_LOCK);
+  }
+
+
+  // ---------------- v1.6.1: showing the pet over the lock screen, diagnosis, permission guidance ----------------
+  public static final int NOTIF_ID = 4242; static final String CH_LOCK = "lockpet";
+  public static volatile long lastShown = 0;
+
+  /** Starts the lock-screen pet. If the system swallows the background start (MIUI / ColorOS / EMUI ...), falls back to a full-screen-intent notification. */
+  public static void show(final Context ctx, final boolean test) {
+    final Context c = ctx.getApplicationContext(); final long t0 = System.currentTimeMillis();
+    final Intent i = new Intent(c, LockPetActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION).putExtra("test", test);
+    try { c.startActivity(i); } catch (Exception ignored) {}
+    new Handler(Looper.getMainLooper()).postDelayed(() -> { if (lastShown < t0) postFallback(c, i); }, 1500);
+  }
+  static void postFallback(Context c, Intent i) {
+    NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE); if (nm == null) return;
+    if (Build.VERSION.SDK_INT >= 26) { NotificationChannel ch = new NotificationChannel(CH_LOCK, "锁屏上的看板娘", NotificationManager.IMPORTANCE_HIGH); ch.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC); ch.setSound(null, null); ch.enableVibration(false); nm.createNotificationChannel(ch); }
+    int fl = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0);
+    PendingIntent pi = PendingIntent.getActivity(c, 43, new Intent(i), fl);
+    Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(c, CH_LOCK) : new Notification.Builder(c);
+    b.setSmallIcon(R.drawable.ic_stat).setContentTitle("看板娘").setContentText("点一下，看看她想对你说什么～").setContentIntent(pi).setAutoCancel(true)
+      .setCategory(Notification.CATEGORY_REMINDER).setVisibility(Notification.VISIBILITY_PUBLIC).setFullScreenIntent(pi, true);
+    if (Build.VERSION.SDK_INT < 26) b.setPriority(Notification.PRIORITY_HIGH);
+    if (Build.VERSION.SDK_INT >= 26) b.setTimeoutAfter(20000);
+    try { nm.notify(NOTIF_ID, b.build()); } catch (Exception ignored) {}
+  }
+  static void cancelFallback(Context c) { try { ((NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE)).cancel(NOTIF_ID); } catch (Exception ignored) {} }
+
+  public static String rom() {
+    String m = (Build.MANUFACTURER + " " + Build.BRAND).toLowerCase(java.util.Locale.ROOT);
+    if (m.contains("xiaomi") || m.contains("redmi") || m.contains("poco")) return "xiaomi";
+    if (m.contains("huawei") || m.contains("honor")) return "huawei";
+    if (m.contains("oppo") || m.contains("realme") || m.contains("oneplus")) return "oppo";
+    if (m.contains("vivo") || m.contains("iqoo")) return "vivo";
+    if (m.contains("samsung")) return "samsung";
+    return "other";
+  }
+  /** What to switch on in the ROM's own permission page. */
+  public static String romHint() {
+    switch (rom()) {
+      case "xiaomi": return "小米 / 红米（MIUI / HyperOS）：权限 →「锁屏显示」「后台弹出界面」「显示悬浮窗」都选允许；自启动打开；省电策略选「无限制」。";
+      case "huawei": return "华为 / 荣耀：权限 → 悬浮窗 打开；「应用启动管理」里关掉自动管理并打开「允许后台活动」；通知里允许锁屏通知。";
+      case "oppo": return "OPPO / 一加 / realme（ColorOS）：权限 →「悬浮窗」「在锁屏上显示」允许；耗电管理 → 允许后台运行；允许自启动。";
+      case "vivo": return "vivo / iQOO（OriginOS）：权限 →「悬浮窗」「后台弹出界面」允许；后台高耗电 → 允许。";
+      case "samsung": return "三星：设置 → 应用 → 看板娘 → 显示在其他应用上层 打开；电池 → 不受限制。";
+      default: return "在 系统设置 → 应用 → 看板娘 → 权限 里，打开「显示在其他应用上层」；有「锁屏显示」「后台弹出界面」之类的选项也一并允许，电池选「不受限制」。";
+    }
+  }
+  static boolean tryStart(Context c, Intent i) { try { i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); c.startActivity(i); return true; } catch (Exception e) { return false; } }
+  public static void openOverlaySettings(Context c) {
+    if (!tryStart(c, new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + c.getPackageName())))) openAppDetails(c);
+  }
+  public static void openAppDetails(Context c) {
+    if (!tryStart(c, new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + c.getPackageName())))) tryStart(c, new Intent(Settings.ACTION_SETTINGS));
+  }
+  /** ROM permission page (MIUI has a per-permission editor), falling back to the standard app-details page. */
+  public static void openRomPermissions(Context c) {
+    String pkg = c.getPackageName();
+    if ("xiaomi".equals(rom())) {
+      Intent a = new Intent("miui.intent.action.APP_PERM_EDITOR").setClassName("com.miui.securitycenter", "com.miui.permcenter.permissions.PermissionsEditorActivity").putExtra("extra_pkgname", pkg);
+      if (tryStart(c, a)) return;
+      Intent b = new Intent("miui.intent.action.APP_PERM_EDITOR").setPackage("com.miui.securitycenter").putExtra("extra_pkgname", pkg);
+      if (tryStart(c, b)) return;
+    }
+    openAppDetails(c);
+  }
+  public static void openFullScreenSettings(Context c) {
+    if (Build.VERSION.SDK_INT >= 34 && tryStart(c, new Intent("android.settings.MANAGE_APP_USE_FULL_SCREEN_INTENT", Uri.parse("package:" + c.getPackageName())))) return;
+    if (Build.VERSION.SDK_INT >= 26 && tryStart(c, new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, c.getPackageName()))) return;
+    openAppDetails(c);
+  }
+
+  /** Human-readable checklist. ok[0] is set to true when nothing blocks the feature. */
+  public static String diagnose(Context c, boolean[] ok) {
+    StringBuilder sb = new StringBuilder(); boolean good = true;
+    boolean on = showOn(c); sb.append(on ? "✅ 「亮屏时在锁屏上显示看板娘」已打开\n" : "❌ 「亮屏时在锁屏上显示看板娘」还没打开（先打开它）\n"); good &= on;
+    boolean run = PetService.running; sb.append(run ? "✅ 桌宠正在运行\n" : "❌ 桌宠没在运行：回到 App 首页点「▶ 启动桌宠」（锁屏显示靠它监听亮屏）\n"); good &= run;
+    boolean ov = Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(c); sb.append(ov ? "✅ 「显示在其他应用上层」已允许\n" : "❌ 没有「显示在其他应用上层」权限（没有它，系统不让桌宠在后台弹出锁屏画面）\n"); good &= ov;
+    NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
+    boolean nt = Build.VERSION.SDK_INT < 33 || c.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED;
+    boolean nOn = nm == null || nm.areNotificationsEnabled();
+    sb.append(nt && nOn ? "✅ 通知已允许（后备方案：锁屏上弹通知）\n" : "⚠️ 通知没开：系统拦住直接弹出时，就没有后备的锁屏通知了\n");
+    if (Build.VERSION.SDK_INT >= 34 && nm != null) sb.append(nm.canUseFullScreenIntent() ? "✅ 「全屏通知」已允许\n" : "⚠️ 「全屏通知」没允许（Android 14）：后备通知只会在锁屏上显示、不会自动弹出，点「全屏通知设置」打开\n");
+    if (Build.VERSION.SDK_INT >= 23) { PowerManager pm = (PowerManager) c.getSystemService(Context.POWER_SERVICE);
+      sb.append(pm != null && pm.isIgnoringBatteryOptimizations(c.getPackageName()) ? "✅ 电池：不受限制\n" : "⚠️ 电池没设成「不受限制」，系统可能在息屏后杀掉桌宠\n"); }
+    KeyguardManager km = (KeyguardManager) c.getSystemService(Context.KEYGUARD_SERVICE);
+    if (km != null) sb.append(km.isDeviceSecure() ? "ℹ️ 你设了锁屏密码 / 指纹：她会显示在锁屏上，解锁要点「🔓 解锁」或直接用指纹\n" : "ℹ️ 没设锁屏密码，滑动解锁\n");
+    sb.append("\n").append(romHint());
+    ok[0] = good; return sb.toString();
   }
 
   /** Alarm target (not exported). */

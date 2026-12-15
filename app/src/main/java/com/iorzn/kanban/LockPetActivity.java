@@ -29,7 +29,9 @@ public class LockPetActivity extends Activity {
   private final BroadcastReceiver unlocked = new BroadcastReceiver() { @Override public void onReceive(Context c, Intent i) { finish(); } };
 
   @Override protected void onCreate(Bundle b) {
-    super.onCreate(b);
+    super.onCreate(b); LockScreen.lastShown = System.currentTimeMillis(); LockScreen.cancelFallback(this);
+    boolean test = getIntent().getBooleanExtra("test", false);
+    if (test) { if (Build.VERSION.SDK_INT >= 27) setTurnScreenOn(true); else getWindow().addFlags(WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON); }
     if (Build.VERSION.SDK_INT >= 27) setShowWhenLocked(true);
     else getWindow().addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED);
     Store st = new Store(this); Chars.reloadCustom(this); Chars.Ch ch = Chars.get(st.charId()); Random r = new Random();

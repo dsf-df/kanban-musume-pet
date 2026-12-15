@@ -6,13 +6,13 @@
 
 ## 下载安装
 
-- 下载：[kanbanmusume-pet.apk](https://blog.iorzn.com/downloads/kanbanmusume-pet.apk?v=9)，或到 [Releases](https://github.com/dsf-df/kanban-musume-pet/releases) 下载
+- 下载：[kanbanmusume-pet.apk](https://blog.iorzn.com/downloads/kanbanmusume-pet.apk?v=10)，或到 [Releases](https://github.com/dsf-df/kanban-musume-pet/releases) 下载
 - 安装时允许「安装未知来源应用」
 - 打开 App，按提示授权：悬浮窗（必需）、通知、麦克风（语音可选）、无障碍（免费模式 / 代理模式需要）。Android 13+ 开无障碍提示「受限设置」时，先到 设置 → 应用 → 看板娘 → 右上角 ⋮ →「允许受限制的设置」
 
 ## 怎么玩
 
-- **单击**：聊天（语音或打字）　**双击**：换表情　**长按**：菜单　**拖动**：松手自动贴边
+- **单击**：调戏她　**双击**：换表情　**长按**：菜单（聊天等）　**按住 3 秒**：打开她对应的官方 App（没装就开网页版）　**拖动**：松手自动贴边
 - 每个角色可在 设置 里选单击方式：**直接打开 App** / **免费模式**（无障碍替你操作官方 App）/ **API**（自己的 Key）/ **仅桌宠**
 
 ![表情](docs/images/expressions.png)

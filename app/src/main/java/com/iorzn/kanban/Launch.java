@@ -38,6 +38,42 @@ public final class Launch {
     i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
     try { c.startActivity(i); return true; } catch (Exception e) { return false; }
   }
+  /** Web version of an official app, used when the app isn't installed or can't be started. */
+  public static String webUrl(String pkg) {
+    if (pkg == null) return null;
+    switch (pkg) {
+      case "com.openai.chatgpt": return "https://chatgpt.com";
+      case "com.google.android.apps.bard": return "https://gemini.google.com";
+      case "ai.x.grok": return "https://grok.com";
+      case "com.anthropic.claude": return "https://claude.ai";
+      case "com.facebook.aura": return "https://meta.ai";
+      default: return null;
+    }
+  }
+  public static final int OPENED_APP = 0, OPENED_WEB = 1, FAILED = -1;
+  /**
+   * Long-press (3 s) open: the app's normal launcher activity if installed; otherwise (or if that fails) its web page.
+   * v1.6.0 tried ASSIST / VOICE_ASSIST entries first; ChatGPT answers those but shows nothing, so that is now opt-in (voice=true).
+   */
+  public static int openOrWeb(Context c, String pkg, boolean voice) {
+    if (installed(c, pkg)) {
+      if (voice && openVoice(c, pkg)) return OPENED_APP;
+      Intent i = c.getPackageManager().getLaunchIntentForPackage(pkg);
+      if (i != null) { i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED); try { c.startActivity(i); return OPENED_APP; } catch (Exception ignored) {} }
+    }
+    String u = webUrl(pkg);
+    if (u != null) {
+      try { c.startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(u)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return OPENED_WEB; } catch (Exception ignored) {}
+    }
+    return FAILED;
+  }
+  private static boolean openVoice(Context c, String pkg) {
+    for (String a : new String[]{"android.intent.action.VOICE_ASSIST", "android.intent.action.ASSIST", "android.intent.action.VOICE_COMMAND"}) {
+      Intent i = new Intent(a).setPackage(pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+      if (i.resolveActivity(c.getPackageManager()) != null) { try { c.startActivity(i); return true; } catch (Exception ignored) {} }
+    }
+    return false;
+  }
   /** Launch for the free (simulated) mode. Returns true if a small window was requested. */
   public static boolean openForDrive(Context c, String pkg, boolean preferSmall) {
     Intent i = c.getPackageManager().getLaunchIntentForPackage(pkg);

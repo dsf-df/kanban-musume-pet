@@ -1,6 +1,6 @@
 {
- "versionCode": 8,
- "versionName": "1.6.0",
- "apk": "https://blog.iorzn.com/downloads/kanbanmusume-pet.apk?v=9",
- "changelog": "• 新增：自定义角色，用自己的 360° 分镜、表情、动作图片做看板娘，可导入导出角色包\n• 新增：锁屏显示（默认关闭），锁屏壁纸定时换成看板娘，亮屏时她出现在锁屏上\n• 新增：随机轮换表情和动作（默认开启），也可以定时或每次解锁随机换角色"
+ "versionCode": 9,
+ "versionName": "1.6.1",
+ "apk": "https://blog.iorzn.com/downloads/kanbanmusume-pet.apk?v=10",
+ "changelog": "• 修复：GPT 娘点了打不开 ChatGPT（没装时改开网页版）\n• 单击改成调戏（随机反应和台词）；按住 3 秒打开对应 App\n• 锁屏显示：加了权限引导、「测试锁屏显示」按钮和通知后备方案"
 }

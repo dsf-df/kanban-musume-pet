@@ -43,8 +43,8 @@ public class SettingsActivity extends Activity {
     l.addView(Ui.title(this, "设置"));
 
     l.addView(Ui.h2(this, "角色与聊天方式"));
-    l.addView(Ui.p(this, "每个角色可以分别设置单击她时做什么："));
-    l.addView(Ui.p(this, "• 直接打开 App：点她就打开对应的官方 App（ChatGPT / Gemini / Grok / Claude），尽量直接进语音入口。最简单，不需要 Key。\n• 免费模式（模拟操作）：通过无障碍服务替你在官方 App 里输入、发送并把回复带回气泡（优先小窗打开）。不需要 Key，但需要装好并登录官方 App。实验功能。\n• API：用你自己的 API Key 直接调用模型，最快最稳。Key 只加密保存在本机。\n• 仅桌宠：只换表情说台词，不聊天。"));
+    l.addView(Ui.p(this, "单击她 = 调戏（随机害羞 / 傲娇 / 俏皮的反应和台词）；按住她 3 秒 = 打开对应 App；聊天要长按她点「💬 聊天」。每个角色可以分别设置聊天方式："));
+    l.addView(Ui.p(this, "• 不聊天（按住 3 秒打开 App）：单击她只会被调戏；按住她 3 秒会打开对应的官方 App（ChatGPT / Gemini / Grok / Claude，没装就打开网页版）。最简单，不需要 Key。\n• 免费模式（模拟操作）：通过无障碍服务替你在官方 App 里输入、发送并把回复带回气泡（优先小窗打开）。不需要 Key，但需要装好并登录官方 App。实验功能。\n• API：用你自己的 API Key 直接调用模型，最快最稳。Key 只加密保存在本机。\n• 仅桌宠：只换表情说台词，不聊天。"));
     spChar = new Spinner(this); List<String> names = new ArrayList<>(); for (Chars.Ch c : Chars.ALL) names.add(c.name + "（" + c.tag + "）");
     spChar.setAdapter(adapter(names)); l.addView(spChar);
     spMode = new Spinner(this); l.addView(spMode);
@@ -86,8 +86,11 @@ public class SettingsActivity extends Activity {
     l.addView(Ui.btn(this, "↩️ 清除 App 设置的锁屏壁纸（恢复成和桌面一样）", v -> wallTask(false), false));
     l.addView(Ui.p(this, "只改锁屏，不动桌面壁纸。部分系统（如小米 HyperOS、华为、OPPO 的主题锁屏 / 杂志锁屏）会忽略 App 设置的锁屏壁纸，需要先在系统里把锁屏换回普通壁纸。"));
     Switch swShow = sw("亮屏时在锁屏上显示看板娘（需要桌宠在运行）", "lock_show", false);
+    swShow.setOnCheckedChangeListener((b0, on) -> { st.sp().edit().putBoolean("lock_show", on).apply(); if (on) lockGuide(); });
     l.addView(swShow);
-    l.addView(Ui.p(this, "按电源键亮屏后，她会出现在锁屏上说一句话；点空白处关闭，几秒后或解锁后自动消失，不会自己点亮屏幕。"));
+    l.addView(Ui.btn(this, "🔍 测试锁屏显示（检查缺什么权限）", v -> lockTest(), false));
+    l.addView(Ui.btn(this, "🛡 锁屏显示权限设置", v -> lockGuide(), false));
+    l.addView(Ui.p(this, "按电源键亮屏后，她会出现在锁屏上说一句话；点空白处关闭，几秒后或解锁后自动消失，不会自己点亮屏幕。系统不让直接弹出时，会改成在锁屏上弹一条通知。如果不出现，点上面的「测试锁屏显示」看缺什么。"));
 
     l.addView(Ui.h2(this, "🤖 代理模式大脑"));
     l.addView(Ui.p(this, "代理模式（帮你操作）：长按她 →「🤖 代理模式（帮你操作）」，或在聊天框点 🤖 / 以「/代理」开头，说出要做的事，比如「打开设置把亮度调低」。她会读屏幕、让大模型决定下一步、再用无障碍去点按/输入/滑动，最多 25 步，气泡里随时可以「⏹ 停止代理」。付款、转账、发送消息、删除、安装卸载、输入密码等操作会先停下来请你确认。需要开启下方的无障碍服务。"));
@@ -172,9 +175,9 @@ public class SettingsActivity extends Activity {
 
     l.addView(Ui.h2(this, "通用"));
     l.addView(sw("语音朗读她的回复（系统 TTS）", "tts", true));
-    l.addView(sw("单击她时立刻开始听我说话（关掉则只弹出输入框）", "micOnTap", true));
+    l.addView(sw("打开聊天时立刻开始听我说话（关掉则只弹出输入框）", "micOnTap", true));
     l.addView(sw("免费模式：小窗优先（不支持小窗的手机会全屏跳转后自动返回）", "freeform", true));
-    l.addView(sw("直接打开 App 时尝试进入语音/助手入口", "voiceEntry", true));
+    l.addView(sw("按住 3 秒打开 App 时尝试进入语音/助手入口（部分 App 会没反应，默认关闭）", "voiceEntry", false));
     l.addView(sw("自动轮换姿势（每 9 秒）", "autopose", true));
     l.addView(Ui.p(this, Launch.freeformSupported(this) ? "本机系统报告支持自由窗口（小窗）。" : "本机系统没有报告支持第三方小窗启动，免费模式会全屏打开对方 App，完成后自动切回。"));
 
@@ -269,10 +272,33 @@ public class SettingsActivity extends Activity {
       .setPositiveButton("确定", (d, w) -> { List<String> sel = new ArrayList<>(); for (int i = 0; i < ids.size(); i++) if (on[i]) sel.add(ids.get(i));
         st.sp().edit().putString("rot_pool", RotationCore.joinIds(sel)).apply(); toast(sel.isEmpty() ? "没选 = 全部角色参与" : "已选 " + sel.size() + " 个角色"); }).show();
   }
+  private void lockGuide() {
+    boolean[] ok = new boolean[1]; String rep = LockScreen.diagnose(this, ok);
+    LinearLayout box = new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL); int pd = Ui.dp(this, 16); box.setPadding(pd, pd / 2, pd, 0);
+    ScrollView sc = new ScrollView(this); LinearLayout in = new LinearLayout(this); in.setOrientation(LinearLayout.VERTICAL); sc.addView(in); box.addView(sc);
+    in.addView(Ui.p(this, "要让她出现在锁屏上，需要这些（国产系统最容易卡在这里）：\n\n" + rep));
+    final android.app.AlertDialog[] dlg = new android.app.AlertDialog[1];
+    in.addView(Ui.btn(this, "① 显示在其他应用上层", v -> LockScreen.openOverlaySettings(this), false));
+    in.addView(Ui.btn(this, "② 应用权限页（锁屏显示 / 后台弹出界面）", v -> LockScreen.openRomPermissions(this), false));
+    if (Build.VERSION.SDK_INT >= 26) in.addView(Ui.btn(this, "③ 通知 / 全屏通知设置", v -> LockScreen.openFullScreenSettings(this), false));
+    in.addView(Ui.btn(this, "回来后点「测试锁屏显示」试一下", v -> { dlg[0].dismiss(); lockTest(); }, true));
+    dlg[0] = new android.app.AlertDialog.Builder(this).setTitle("🔒 锁屏显示设置").setView(box).setPositiveButton("知道了", null).show();
+  }
+  private void lockTest() {
+    boolean[] ok = new boolean[1]; String rep = LockScreen.diagnose(this, ok);
+    android.app.AlertDialog.Builder b = new android.app.AlertDialog.Builder(this).setTitle(ok[0] ? "检查通过 ✅" : "有东西没准备好").setMessage(rep)
+      .setNegativeButton("关闭", null).setNeutralButton("去设置权限", (d, w) -> lockGuide());
+    b.setPositiveButton("10 秒后试一次", (d, w) -> {
+      toast("现在按电源键锁屏，10 秒后她会亮屏出现在锁屏上；没出现就按上面的提示检查");
+      final android.content.Context app = getApplicationContext();
+      new Handler(android.os.Looper.getMainLooper()).postDelayed(() -> LockScreen.show(app, true), 10000);
+    });
+    b.show();
+  }
   private void wallTask(boolean set) {
-    wallStatus.setText(set ? "正在生成锁屏壁纸…" : "正在清除…");
+    wallStatus.setText(set ? "正在生成锁屏壁纸…" : "正在清除…"); Toast.makeText(this, set ? "正在换锁屏壁纸…" : "正在清除…", Toast.LENGTH_SHORT).show();
     new Thread(() -> { String m; try { if (set) m = LockScreen.setWallpaper(this); else { LockScreen.clearWallpaper(this); m = "已清除锁屏壁纸"; } } catch (Exception e) { m = "失败：" + e.getMessage(); }
-      final String fm = m; runOnUiThread(() -> wallStatus.setText(fm)); }, "wall").start();
+      final String fm = m; runOnUiThread(() -> { wallStatus.setText(fm); Toast.makeText(this, fm, Toast.LENGTH_LONG).show(); }); }, "wall").start();
   }
   private ArrayAdapter<String> adapter(List<String> items) { ArrayAdapter<String> a = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, items); a.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item); return a; }
   private EditText edit() { EditText e = new EditText(this); e.setSingleLine(true); e.setTextSize(14); return e; }
@@ -284,7 +310,7 @@ public class SettingsActivity extends Activity {
 
   private void load() {
     modeIds.clear(); List<String> labels = new ArrayList<>();
-    modeIds.add(Store.M_OPEN); labels.add("直接打开 App"); modeIds.add(Store.M_FREE); labels.add("免费模式（模拟操作 App）");
+    modeIds.add(Store.M_OPEN); labels.add("不聊天（按住 3 秒打开 App）"); modeIds.add(Store.M_FREE); labels.add("免费模式（模拟操作 App）");
     targetIds.clear(); List<String> tl = new ArrayList<>();
     if (!cur.app.isEmpty()) { targetIds.add("own"); tl.add(cur.appName + "（" + cur.app + "）"); }
     targetIds.add("muse"); tl.add("Muse App（Meta，" + st.musePkg() + "）");
@@ -310,10 +336,10 @@ public class SettingsActivity extends Activity {
     spTarget.setVisibility(appMode ? View.VISIBLE : View.GONE); targetLabel.setVisibility(appMode ? View.VISIBLE : View.GONE);
     String tid = targetIds.get(Math.max(0, Math.min(targetIds.size() - 1, spTarget.getSelectedItemPosition())));
     String tp = "muse".equals(tid) ? st.musePkg() : cur.app, tn = "muse".equals(tid) ? "Muse" : cur.appName;
-    if (Store.M_OPEN.equals(m)) help = Launch.installed(this, tp) ? "单击她 → 打开 " + tn + "。" : "⚠️ 没检测到 " + tn + " App，请先安装。";
-    else if (Store.M_FREE.equals(m)) help = (Launch.installed(this, tp) ? "" : "⚠️ 没检测到 " + tn + " App。") + (Store.a11yOn(this) ? "无障碍已开启。单击她说话或打字，她会去 " + tn + " 里帮你问。" : "⚠️ 还没开启无障碍服务，见下方说明。") + ("muse".equals(tid) ? "\nMuse App 的界面识别是按通用规则猜的，失败时用下方「🐞 调试」导出节点发给开发者。" : "");
-    else if (Store.M_API.equals(m)) help = "单击她说话或打字，直接调用 API 回复，AI 会自己挑表情和姿势。";
-    else help = "单击/双击只会换表情说台词。";
+    if (Store.M_OPEN.equals(m)) help = Launch.installed(this, tp) ? "按住她 3 秒 → 打开 " + tn + "。" : "没检测到 " + tn + " App，按住她 3 秒会改为打开网页版（如果有）。";
+    else if (Store.M_FREE.equals(m)) help = (Launch.installed(this, tp) ? "" : "⚠️ 没检测到 " + tn + " App。") + (Store.a11yOn(this) ? "无障碍已开启。长按她 → 💬 聊天，说话或打字，她会去 " + tn + " 里帮你问。按住 3 秒打开 App。" : "⚠️ 还没开启无障碍服务，见下方说明。") + ("muse".equals(tid) ? "\nMuse App 的界面识别是按通用规则猜的，失败时用下方「🐞 调试」导出节点发给开发者。" : "");
+    else if (Store.M_API.equals(m)) help = "长按她 → 💬 聊天，说话或打字，直接调用 API 回复，AI 会自己挑表情和姿势。单击是调戏，按住 3 秒打开 App。";
+    else help = "单击是调戏，双击换表情说台词；按住 3 秒打开 App。";
     modeHelp.setText(help);
   }
   private void save() {
