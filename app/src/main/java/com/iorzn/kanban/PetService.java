@@ -2,12 +2,15 @@ package com.iorzn.kanban;
 
 import android.Manifest;
 import android.animation.ValueAnimator;
+import android.app.KeyguardManager;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.content.BroadcastReceiver;
 import android.content.Context;
+import android.content.IntentFilter;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
@@ -94,24 +97,24 @@ public class PetService extends Service {
   int overlayType() { return Build.VERSION.SDK_INT >= 26 ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY : WindowManager.LayoutParams.TYPE_PHONE; }
 
   @Override public void onCreate() {
-    super.onCreate(); running = true; Library.apply(this); Library.autoRefresh(this); CloudSync.autoBackup(this);
+    super.onCreate(); running = true; Chars.reloadCustom(this); Library.apply(this); Library.autoRefresh(this); CloudSync.autoBackup(this);
     st = new Store(this); wm = (WindowManager) getSystemService(WINDOW_SERVICE); ch = Chars.get(st.charId());
     goForeground();
     buildPet(); buildPanel();
     DriveService.overlayHook = this::overlayModeSync; instance = this;
     tts = new TextToSpeech(this, s -> { if (s == TextToSpeech.SUCCESS) { int r = tts.setLanguage(Locale.SIMPLIFIED_CHINESE); ttsReady = r >= 0; } });
     h.postDelayed(() -> greet(), 600);
-    schedulePose();
+    schedulePose(); registerScreen(); scheduleIdle(); scheduleRot(); LockScreen.schedule(this);
   }
 
   @Override public int onStartCommand(Intent i, int f, int id) {
     if (i != null && ACTION_STOP.equals(i.getAction())) { stopSelf(); return START_NOT_STICKY; }
-    if (i != null && ACTION_REFRESH.equals(i.getAction())) { goForeground(); cache.evictAll(); history.clear(); Library.apply(this); ch = Chars.get(st.charId()); setBody(0); applySize(); }
+    if (i != null && ACTION_REFRESH.equals(i.getAction())) { goForeground(); cache.evictAll(); history.clear(); Chars.reloadCustom(this); Library.apply(this); ch = Chars.get(st.charId()); stopAction(); setBody(0); setFace(0); applySize(); schedulePose(); scheduleIdle(); scheduleRot(); }
     return START_STICKY;
   }
 
   @Override public void onDestroy() {
-    running = false; h.removeCallbacksAndMessages(null);
+    running = false; h.removeCallbacksAndMessages(null); try { unregisterReceiver(screenRx); } catch (Exception ignored) {}
     if (agent != null) agent.cancel(); agent = null; DriveService.overlayHook = null; instance = null;
     ConfirmCb pc = pendingRemote; pendingRemote = null; if (pc != null) pc.done(false);
     try { if (petRoot != null) wm.removeView(petRoot); } catch (Exception ignored) {}
@@ -170,15 +173,15 @@ public class PetService extends Service {
       float dx, dy; int sx, sy;
       @Override public boolean onTouch(View v, MotionEvent e) {
         switch (e.getActionMasked()) {
-          case MotionEvent.ACTION_DOWN: dragging = false; dx = e.getRawX(); dy = e.getRawY(); sx = petLp.x; sy = petLp.y; break;
+          case MotionEvent.ACTION_DOWN: dragging = false; dx = e.getRawX(); dy = e.getRawY(); sx = petLp.x; sy = petLp.y; lastMoveX = dx; lastMoveY = dy; break;
           case MotionEvent.ACTION_MOVE:
             if (!dragging && (Math.abs(e.getRawX() - dx) > slop * 1.5f || Math.abs(e.getRawY() - dy) > slop * 1.5f)) {
               dragging = true; MotionEvent c = MotionEvent.obtain(e); c.setAction(MotionEvent.ACTION_CANCEL); gd.onTouchEvent(c); c.recycle();
             }
-            if (dragging) { petLp.x = (int) (sx + e.getRawX() - dx); petLp.y = (int) (sy + e.getRawY() - dy); wm.updateViewLayout(petRoot, petLp); placePanel(); return true; }
+            if (dragging) { faceMove(e); petLp.x = (int) (sx + e.getRawX() - dx); petLp.y = (int) (sy + e.getRawY() - dy); wm.updateViewLayout(petRoot, petLp); placePanel(); return true; }
             break;
           case MotionEvent.ACTION_UP: case MotionEvent.ACTION_CANCEL:
-            if (dragging) { dragging = false; snap(true); return true; }
+            if (dragging) { dragging = false; snap(true); h.removeCallbacks(faceFront); h.postDelayed(faceFront, 700); return true; }
         }
         if (!dragging) gd.onTouchEvent(e);
         return true;
@@ -206,12 +209,134 @@ public class PetService extends Service {
     FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) pet.getLayoutParams(); lp.height = dp(st.sizeDp()); pet.setLayoutParams(lp);
     h.postDelayed(() -> snap(false), 150);
   }
-  private void setBody(int i) { if (ch.bodies == 0) return; body = ((i % ch.bodies) + ch.bodies) % ch.bodies; pet.setImageBitmap(bmp(ch.body(body))); }
+  private void setBody(int i) { if (ch.bodies == 0) return; body = ((i % ch.bodies) + ch.bodies) % ch.bodies; h.removeCallbacks(bodyBack); pet.setScaleX(1f); pet.setImageBitmap(bmp(ch.body(body))); }
   private void setFace(int i) { face = ((i % ch.faces) + ch.faces) % ch.faces; avatar.setImageBitmap(bmp(ch.face(face))); }
 
   private void schedulePose() { h.removeCallbacks(poseTick); if (st.autoPose() && ch.bodies > 1) h.postDelayed(poseTick, 9000); }
-  private void poseTick() { if (!turning && !dragging) setBody(body + 1); schedulePose(); }
+  private void poseTick() { if (!turning && !dragging && !acting && !(ch instanceof CustomPets.CustomCh)) setBody(body + 1); schedulePose(); }
   private void faceTick() { if (bubbleBox.getVisibility() == View.VISIBLE && ch.faces > 1) { setFace(face + 1); h.postDelayed(faceTick, 6000); } }
+
+
+  // ---------------- v1.6: facing, expressions on body, actions, idle rotation, character rotation, lock screen ----------------
+  private long reactUntil = 0; private boolean acting = false; private Object animDrawable;
+  private final Runnable bodyBack = () -> { if (!acting && !turning) { pet.setScaleX(1f); pet.setImageBitmap(bmp(ch.body(body))); } };
+  private final Runnable faceFront = () -> { if (!dragging && !acting && ch instanceof CustomPets.CustomCh) setBody(0); };
+  private final Runnable idleTick = this::idleTickNow, rotTick = this::rotTickNow;
+  private BroadcastReceiver screenRx;
+
+  /** While dragging a custom pet with turnaround art, face the direction of movement (0 正面 / 90 右 / 180 背 / 270 左). */
+  private void faceMove(MotionEvent e) {
+    float ddx = e.getRawX() - lastMoveX, ddy = e.getRawY() - lastMoveY;
+    if (!(ch instanceof CustomPets.CustomCh) || acting || turning) return;
+    if (Math.abs(ddx) < dp(8) && Math.abs(ddy) < dp(8)) return;
+    int[] f = RotationCore.facing(((CustomPets.CustomCh) ch).angles, ddx, ddy);
+    if (f != null && ch.bodies > 1) { h.removeCallbacks(bodyBack); body = f[0]; pet.setImageBitmap(bmp(ch.body(f[0]))); pet.setScaleX(f[1] == 1 ? -1f : 1f); }
+    // direction follows recent movement
+    lastMoveX = e.getRawX(); lastMoveY = e.getRawY();
+  }
+  private float lastMoveX, lastMoveY;
+
+  /** Custom characters with expression art show the expression as the pet itself for a while, then go back. */
+  private void exprOnBody(int f, long ms) {
+    if (!(ch instanceof CustomPets.CustomCh) || !((CustomPets.CustomCh) ch).hasExprArt() || acting) return;
+    h.removeCallbacks(bodyBack); pet.setScaleX(1f); pet.setImageBitmap(bmp(ch.face(f))); h.postDelayed(bodyBack, ms);
+  }
+
+  private static final String[] MOTIONS = {"转一圈", "跳一跳", "摇一摇"};
+  private List<String> actionNames() {
+    List<String> l = new ArrayList<>(java.util.Arrays.asList(MOTIONS));
+    if (ch instanceof CustomPets.CustomCh) for (PackCore.Action a : ((CustomPets.CustomCh) ch).pack.actions) l.add(a.name);
+    return l;
+  }
+  private void actionMenu() {
+    menuBox.removeAllViews(); List<String> names = actionNames(); List<View> row = new ArrayList<>();
+    for (int i = 0; i < names.size(); i++) { final int k = i;
+      row.add(btn(names.get(i), v -> { menuBox.setVisibility(View.GONE); refreshPanel(); reactUntil = System.currentTimeMillis() + 4000; playAction(k); }));
+      if (row.size() == 3) { addRow(row.toArray(new View[0])); row.clear(); } }
+    if (!row.isEmpty()) addRow(row.toArray(new View[0]));
+    refreshPanel();
+  }
+  private void playAction(int k) {
+    stopAction();
+    if (k == 0) { spin(); return; }
+    if (k == 1) { pet.animate().translationY(-dp(28)).setDuration(180).withEndAction(() -> pet.animate().translationY(0).setDuration(220).start()).start(); return; }
+    if (k == 2) { pet.animate().rotation(8).setDuration(120).withEndAction(() -> pet.animate().rotation(-8).setDuration(160).withEndAction(() -> pet.animate().rotation(0).setDuration(120).start()).start()).start(); return; }
+    if (!(ch instanceof CustomPets.CustomCh)) return;
+    final CustomPets.CustomCh cc = (CustomPets.CustomCh) ch; int idx = k - MOTIONS.length;
+    if (idx < 0 || idx >= cc.pack.actions.size()) return;
+    final PackCore.Action a = cc.pack.actions.get(idx); acting = true; final int g = ++actGen; pet.setScaleX(1f); h.removeCallbacks(bodyBack);
+    if (!a.anim.isEmpty() && Build.VERSION.SDK_INT >= 28) {
+      try {
+        java.io.File f = CustomPets.file(this, cc.path(a.anim));
+        android.graphics.drawable.Drawable d = android.graphics.ImageDecoder.decodeDrawable(android.graphics.ImageDecoder.createSource(f));
+        pet.setImageDrawable(d);
+        if (d instanceof android.graphics.drawable.AnimatedImageDrawable) { ((android.graphics.drawable.AnimatedImageDrawable) d).start(); animDrawable = d; }
+        h.postDelayed(() -> { if (g == actGen) stopAction(); }, 4000); return;
+      } catch (Exception e) { acting = false; return; }
+    }
+    final List<String> frames = new ArrayList<>(a.frames);
+    if (frames.isEmpty() && !a.anim.isEmpty()) frames.add(a.anim); // old Android: first frame of the animation
+    final long step = 1000L / Math.max(1, a.fps); int loops = Math.max(1, (int) Math.ceil(2000.0 / Math.max(1, frames.size() * step)));
+    final int total = Math.min(frames.size() * loops, 240);
+    for (int i = 0; i < total; i++) { final String fr = cc.path(frames.get(i % frames.size()));
+      h.postDelayed(() -> { if (acting && g == actGen) pet.setImageBitmap(bmpNoCache(fr)); }, i * step); }
+    h.postDelayed(() -> { if (g == actGen) stopAction(); }, total * step + 50);
+  }
+  private Bitmap bmpNoCache(String path) { try (InputStream in = Library.open(this, path)) { return BitmapFactory.decodeStream(in); } catch (Exception e) { return null; } }
+  private int actGen = 0;
+  private void stopAction() {
+    if (!acting) return; acting = false;
+    if (animDrawable != null && Build.VERSION.SDK_INT >= 28) try { ((android.graphics.drawable.AnimatedImageDrawable) animDrawable).stop(); } catch (Exception ignored) {}
+    animDrawable = null; actGen++; setBody(body);
+  }
+
+  /** Random expression or action every 20~60 s (switch "随机轮换表情和动作", default on). Never while she is busy or reacting. */
+  private void scheduleIdle() { h.removeCallbacks(idleTick); h.postDelayed(idleTick, RotationCore.idleDelayMs(rnd)); }
+  private void idleTickNow() {
+    boolean busy = dragging || turning || acting || agent != null || pendingRemote != null || listening || recording
+        || bubbleBox.getVisibility() == View.VISIBLE || chatRow.getVisibility() == View.VISIBLE || menuBox.getVisibility() == View.VISIBLE;
+    if (st.sp().getBoolean("idle_on", true) && RotationCore.canIdle(busy, System.currentTimeMillis(), reactUntil)) {
+      boolean custom = ch instanceof CustomPets.CustomCh;
+      int faces = custom ? (((CustomPets.CustomCh) ch).hasExprArt() ? ch.faces : 0) : Math.max(ch.faces, ch.bodies);
+      int kind = RotationCore.idlePick(faces, actionNames().size(), rnd);
+      if (kind == RotationCore.IDLE_FACE) {
+        if (custom) { int f = RotationCore.nextIndex(face, ch.faces, rnd); setFace(f); exprOnBody(f, 6000); }
+        else { if (ch.faces > 1) setFace(RotationCore.nextIndex(face, ch.faces, rnd)); if (ch.bodies > 1) setBody(RotationCore.nextIndex(body, ch.bodies, rnd)); }
+      } else if (kind == RotationCore.IDLE_ACTION) playAction(rnd.nextInt(actionNames().size()));
+    }
+    scheduleIdle();
+  }
+
+  /** Random character rotation ("rot_mode": off / unlock / minutes; "rot_pool": ticked ids, empty = all). Default off. */
+  private void scheduleRot() {
+    h.removeCallbacks(rotTick);
+    if (RotationCore.rotEveryMs(st.sp().getString("rot_mode", "off")) > 0) h.postDelayed(rotTick, 60_000L);
+  }
+  private void rotTickNow() {
+    long every = RotationCore.rotEveryMs(st.sp().getString("rot_mode", "off")), now = System.currentTimeMillis();
+    if (every > 0 && RotationCore.due(st.sp().getLong("rot_last", now), now, every) || every > 0 && !st.sp().contains("rot_last")) {
+      if (!st.sp().contains("rot_last")) st.sp().edit().putLong("rot_last", now).apply(); else rotateNow();
+    }
+    scheduleRot();
+  }
+  private void rotateNow() {
+    if (agent != null || chatRow.getVisibility() == View.VISIBLE || dragging || pendingRemote != null) return; // try again next time
+    String id = RotationCore.next(Chars.ids(), RotationCore.parseIds(st.sp().getString("rot_pool", "")), ch.id, rnd);
+    st.sp().edit().putLong("rot_last", System.currentTimeMillis()).apply();
+    if (!id.equals(ch.id)) switchChar(Chars.get(id));
+  }
+
+  private void registerScreen() {
+    screenRx = new BroadcastReceiver() { @Override public void onReceive(Context c, Intent i) {
+      String a = i == null ? "" : String.valueOf(i.getAction());
+      if (Intent.ACTION_SCREEN_ON.equals(a) && LockScreen.showOn(PetService.this)) {
+        KeyguardManager km = (KeyguardManager) getSystemService(KEYGUARD_SERVICE);
+        if (km != null && km.isKeyguardLocked()) try { startActivity(new Intent(PetService.this, LockPetActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION)); } catch (Exception ignored) {}
+      } else if (Intent.ACTION_USER_PRESENT.equals(a) && "unlock".equals(st.sp().getString("rot_mode", "off"))) rotateNow();
+    } };
+    IntentFilter f = new IntentFilter(Intent.ACTION_SCREEN_ON); f.addAction(Intent.ACTION_USER_PRESENT);
+    try { registerReceiver(screenRx, f); } catch (Exception ignored) {}
+  }
 
   // ---------------- panel (bubble + chat + menu) ----------------
   private GradientDrawable round(int color, float r) { GradientDrawable g = new GradientDrawable(); g.setColor(color); g.setCornerRadius(dp(r)); return g; }
@@ -311,6 +436,7 @@ public class PetService extends Service {
   private boolean aiMode() { String m = st.mode(ch); return Store.M_API.equals(m) || Store.M_FREE.equals(m); }
 
   private void onTap() {
+    reactUntil = System.currentTimeMillis() + 8000;
     menuBox.setVisibility(View.GONE);
     if (agent != null) { bubbleBox.setVisibility(View.VISIBLE); agentRow.setVisibility(View.VISIBLE); refreshPanel(); if (!agentAsking) Toast.makeText(this, "代理模式进行中，点「⏹ 停止代理」可以随时停下", Toast.LENGTH_SHORT).show(); else openChat(false); return; }
     String m = st.mode(ch);
@@ -332,8 +458,9 @@ public class PetService extends Service {
 
   private void nextExpression() {
     Chars.Line l = pick(ch.lines);
-    if (ch.faces > 1) { int f = l.face; if (f == face) f = (face + 1 + rnd.nextInt(ch.faces - 1)) % ch.faces; l = lineFor(f, l); setFace(f); }
-    if (ch.bodies > 1) setBody(body + 1);
+    reactUntil = System.currentTimeMillis() + 8000; stopAction();
+    if (ch.faces > 1) { int f = l.face; if (f == face) f = (face + 1 + rnd.nextInt(ch.faces - 1)) % ch.faces; l = lineFor(f, l); setFace(f); exprOnBody(f, 6000); }
+    if (ch.bodies > 1 && !(ch instanceof CustomPets.CustomCh)) setBody(body + 1);
     say(l.text, -1, 4000);
   }
   private Chars.Line lineFor(int f, Chars.Line fallback) {
@@ -348,7 +475,7 @@ public class PetService extends Service {
     if (!RemoteGate.on(this)) { /* 远程助手总开关关闭：不显示连接 Muse 入口 */ }
     else if (McpService.tunnelWanted()) addRow(btn("📋 复制 Muse 设置", v -> { menuBox.setVisibility(View.GONE); refreshPanel(); copyMuseSetup(); }), btn("⛔ 断开隧道", v -> { menuBox.setVisibility(View.GONE); refreshPanel(); McpService.disconnectTunnel(this); say("🌐 已断开 Muse 隧道，公网再也连不到这台手机了。", faceFor("sad"), 4000); }));
     else addRow(btn("🌐 连接 Muse（免费隧道）", v -> { menuBox.setVisibility(View.GONE); refreshPanel(); connectMuse(); }));
-    addRow(btn("📏 大小", v -> sizeMenu()), btn("🔄 转一圈", v -> { menuBox.setVisibility(View.GONE); refreshPanel(); spin(); }));
+    addRow(btn("📏 大小", v -> sizeMenu()), btn("🔄 转一圈", v -> { menuBox.setVisibility(View.GONE); refreshPanel(); spin(); }), btn("🎬 动作", v -> actionMenu()));
     addRow(btn("⚙️ 设置", v -> { menuBox.setVisibility(View.GONE); refreshPanel(); startActivity(new Intent(this, SettingsActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }),
         btn("🙈 隐藏", v -> stopSelf()));
     addRow(btn("🐞 调试：导出当前界面节点", v -> { menuBox.setVisibility(View.GONE); refreshPanel(); dumpNodes(); }));
@@ -372,6 +499,7 @@ public class PetService extends Service {
       if (row.size() == 2) { addRow(row.toArray(new View[0])); row.clear(); }
     }
     if (!row.isEmpty()) addRow(row.toArray(new View[0]));
+    addRow(btn("🎨 自定义角色…", v -> { menuBox.setVisibility(View.GONE); refreshPanel(); startActivity(new Intent(this, CustomPetsActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }));
     refreshPanel();
   }
   private void sizeMenu() {
@@ -381,10 +509,11 @@ public class PetService extends Service {
   }
   private void setSize(int d) { st.setSize(d); applySize(); menuBox.setVisibility(View.GONE); refreshPanel(); }
   private void switchChar(Chars.Ch c) {
-    ch = c; st.setChar(c.id); body = 0; setBody(0); setFace(0); schedulePose();
+    stopAction(); ch = c; st.setChar(c.id); body = 0; setBody(0); setFace(0); schedulePose(); scheduleIdle();
     h.postDelayed(() -> greet(), 200);
   }
   private void spin() {
+    stopAction(); reactUntil = System.currentTimeMillis() + 4000;
     if (ch.turns == 0) { // no turnaround art: just mirror flip
       pet.animate().scaleX(-1f).setDuration(250).withEndAction(() -> pet.animate().scaleX(1f).setDuration(250).start()).start(); return;
     }
@@ -457,6 +586,7 @@ public class PetService extends Service {
     if (c != ch) return;
     if (r.pose >= 0) setBody(r.pose);
     if (r.face < 0 && ch.faces > 1) r.face = rnd.nextInt(ch.faces);
+    reactUntil = System.currentTimeMillis() + 8000; stopAction(); if (r.face >= 0) exprOnBody(r.face, 8000);
     say(r.text, r.face, Math.max(7000, r.text.length() * 260L));
     if (st.tts() && ttsReady) tts.speak(r.text.replaceAll("[\\p{So}\\p{Cn}]", ""), TextToSpeech.QUEUE_FLUSH, null, "r");
   }

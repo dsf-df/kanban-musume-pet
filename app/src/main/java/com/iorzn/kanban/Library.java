@@ -30,6 +30,7 @@ public final class Library {
 
   /** Cached library image if present, else the bundled asset. */
   public static InputStream open(Context c, String path) throws Exception {
+    if (path.startsWith("u/")) { File f = CustomPets.file(c, path); if (f != null && f.isFile()) return new FileInputStream(f); throw new java.io.FileNotFoundException(path); }
     if (LibraryCore.safePath(path)) { File f = new File(dir(c), path); if (f.isFile()) return new FileInputStream(f); }
     return c.getAssets().open(path);
   }

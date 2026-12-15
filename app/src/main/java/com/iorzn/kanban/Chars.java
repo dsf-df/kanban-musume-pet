@@ -10,7 +10,7 @@ public final class Chars {
   public static final class Line { public final int face; public final String mood, text;
     Line(int f, String m, String t) { face = f; mood = m; text = t; } }
 
-  public static final class Ch {
+  public static class Ch {
     public final String id, name, tag, app, appName, provider, baseUrl, model;
     public final int bodies, turns, faces;
     public final List<Line> lines = new ArrayList<>();
@@ -67,6 +67,16 @@ public final class Chars {
       .l(5, "生气", "哼！再戳我就用鲸鱼尾巴拍你！", "不许摸头！女仆也是有脾气的！💢")
       .q("{P}～你的礼服好帅，借我转一圈嘛！", "{P}别板着脸啦，笑一个嘛～", "我的鲸鱼尾巴给你摸一下，就一下哦！", "{P}追我呀～追到就给你抱抱！"));
   }
+  /** The five built-in characters (fixed list, safe to read from any thread). */
+  public static final List<Ch> BUILTIN = java.util.Collections.unmodifiableList(new ArrayList<>(ALL));
+
+  /** Re-reads user-made characters from app storage and appends them after the built-in ones. */
+  public static synchronized void reloadCustom(android.content.Context c) {
+    CustomPets.applySynced(c);
+    java.util.Iterator<Ch> it = ALL.iterator(); while (it.hasNext()) if (it.next() instanceof CustomPets.CustomCh) it.remove();
+    for (PackCore.Pack p : CustomPets.list(c)) ALL.add(CustomPets.toChar(p));
+  }
+  public static List<String> ids() { List<String> l = new ArrayList<>(); for (Ch c : ALL) l.add(c.id); return l; }
   public static Ch get(String id) { for (Ch c : ALL) if (c.id.equals(id)) return c; return ALL.get(0); }
   public static int index(String id) { for (int i = 0; i < ALL.size(); i++) if (ALL.get(i).id.equals(id)) return i; return 0; }
 

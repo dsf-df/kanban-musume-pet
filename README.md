@@ -2,11 +2,11 @@
 
 ![五位看板娘](docs/images/characters.png)
 
-把博客 [blog.iorzn.com](https://blog.iorzn.com) 的看板娘（GPT 娘、Gemini 娘、Grok 娘、Claude 娘、大肥鱼）搬到安卓桌面上：悬浮在任何 App 上层，能聊天、换表情，v1.1 起还能**帮你操控手机**，v1.2 起还能让 **Muse 等 AI 通过 MCP 操控手机**，v1.4 起**一键让 Muse App 连接手机当远程助手**。
+把博客 [blog.iorzn.com](https://blog.iorzn.com) 的看板娘（GPT 娘、Gemini 娘、Grok 娘、Claude 娘、大肥鱼）搬到安卓桌面上：悬浮在任何 App 上层，能聊天、换表情，v1.1 起还能**帮你操控手机**，v1.2 起还能让 **Muse 等 AI 通过 MCP 操控手机**，v1.4 起**一键让 Muse App 连接手机当远程助手**，v1.6 起可以**用自己的图片做看板娘**、**显示在锁屏上**。
 
 ## 下载安装
 
-- 下载：[kanbanmusume-pet.apk](https://blog.iorzn.com/downloads/kanbanmusume-pet.apk?v=8)，或到 [Releases](https://github.com/dsf-df/kanban-musume-pet/releases) 下载
+- 下载：[kanbanmusume-pet.apk](https://blog.iorzn.com/downloads/kanbanmusume-pet.apk?v=9)，或到 [Releases](https://github.com/dsf-df/kanban-musume-pet/releases) 下载
 - 安装时允许「安装未知来源应用」
 - 打开 App，按提示授权：悬浮窗（必需）、通知、麦克风（语音可选）、无障碍（免费模式 / 代理模式需要）。Android 13+ 开无障碍提示「受限设置」时，先到 设置 → 应用 → 看板娘 → 右上角 ⋮ →「允许受限制的设置」
 
@@ -31,6 +31,12 @@
 2. 和她聊天：设置 → 选角色 → 聊天方式「免费模式（模拟操作 App）」→「免费模式 / 直接打开 使用的 App」选「Muse App」→「💾 保存这个角色的设置」
 3. 让 Muse 当代理大脑：设置 →「🤖 代理模式大脑」→ 接口类型选「Muse App（免费，模拟操作）」→「💾 保存代理模式设置」。每一步她都会切到 Muse 问下一步再切回来执行，**很慢、实验性**
 4. 识别不了 Muse 的输入框或回复时：设置里点「🐞 调试：打开当前角色的 App，5 秒后导出界面节点」，把「下载」目录里的节点文件发给开发者
+
+## 🎨 自定义角色 · 🔒 锁屏 · 🔀 随机轮换（v1.6）
+
+- **自定义角色**：设置 →「🎨 自定义角色」，从相册选 360° 分镜（拖动时她会转向移动方向）、表情、动作（序列帧或 GIF / WebP 动图），写几句台词就是一个新看板娘；可导出 / 导入 zip 角色包分享。图片只存本机，云同步只带名字和台词
+- **锁屏**（默认关闭）：锁屏壁纸定时换成看板娘；亮屏时她出现在锁屏上说一句话，解锁后消失
+- **随机轮换**：每隔 20~60 秒随机换表情或做个动作（默认开，可关）；也可以按时间或每次解锁随机换角色（默认关）
 
 ## 🔄 更新、内容库、云同步（v1.5）
 

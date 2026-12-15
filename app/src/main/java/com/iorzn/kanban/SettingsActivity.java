@@ -37,7 +37,7 @@ public class SettingsActivity extends Activity {
   private static final String[] PROV_NAMES = {"OpenAI 兼容（OpenAI / xAI Grok / DeepSeek / 中转站）", "Google Gemini", "Anthropic Claude"};
 
   @Override protected void onCreate(Bundle b) {
-    super.onCreate(b); st = new Store(this);
+    super.onCreate(b); st = new Store(this); Chars.reloadCustom(this); customSig = Chars.ids().toString();
     ScrollView sv = new ScrollView(this); sv.setBackgroundColor(0xFFF6F4FF);
     LinearLayout l = new LinearLayout(this); l.setOrientation(LinearLayout.VERTICAL); int p = Ui.dp(this, 18); l.setPadding(p, p, p, p); sv.addView(l);
     l.addView(Ui.title(this, "设置"));
@@ -67,6 +67,27 @@ public class SettingsActivity extends Activity {
     l.addView(Ui.p(this, "Muse App 包名（默认 com.facebook.aura，Google Play「Muse from Meta」；一般不用改）"));
     etMusePkg = edit(); etMusePkg.setText(st.musePkg()); l.addView(etMusePkg);
     l.addView(Ui.btn(this, "💾 保存这个角色的设置", v -> save(), true));
+    l.addView(Ui.btn(this, "🎨 自定义角色（用自己的图片做看板娘 / 导入导出角色包）", v -> startActivity(new Intent(this, CustomPetsActivity.class)), false));
+
+    l.addView(Ui.h2(this, "🔀 随机轮换"));
+    l.addView(sw("随机轮换表情和动作（每隔 20~60 秒随机换个表情或做个动作，你在和她互动时不会打断）", "idle_on", true));
+    l.addView(Ui.p(this, "随机换角色（在自带角色和你做的角色之间轮换）"));
+    l.addView(choice("rot_mode", ROT_NAMES, ROT_IDS, "off"));
+    l.addView(Ui.btn(this, "☑️ 选择参与轮换的角色（不选 = 全部）", v -> pickPool(), false));
+
+    l.addView(Ui.h2(this, "🔒 锁屏显示（默认关闭）"));
+    Switch swWall = sw("锁屏壁纸换成看板娘，定时轮换", "lock_wall", false);
+    swWall.setOnCheckedChangeListener((b0, on) -> { st.sp().edit().putBoolean("lock_wall", on).apply(); LockScreen.schedule(this); if (on) wallTask(true); });
+    l.addView(swWall);
+    l.addView(Ui.p(this, "多久换一张（随机选角色和姿势 / 表情，参与轮换的角色同上）"));
+    l.addView(choiceInt("lock_wall_every", new String[]{"每 15 分钟", "每 1 小时", "每 3 小时", "每天"}, new int[]{15, 60, 180, 1440}, 60, () -> LockScreen.schedule(this)));
+    wallStatus = Ui.p(this, ""); l.addView(wallStatus);
+    l.addView(Ui.btn(this, "🖼 立即换一张锁屏壁纸", v -> wallTask(true), false));
+    l.addView(Ui.btn(this, "↩️ 清除 App 设置的锁屏壁纸（恢复成和桌面一样）", v -> wallTask(false), false));
+    l.addView(Ui.p(this, "只改锁屏，不动桌面壁纸。部分系统（如小米 HyperOS、华为、OPPO 的主题锁屏 / 杂志锁屏）会忽略 App 设置的锁屏壁纸，需要先在系统里把锁屏换回普通壁纸。"));
+    Switch swShow = sw("亮屏时在锁屏上显示看板娘（需要桌宠在运行）", "lock_show", false);
+    l.addView(swShow);
+    l.addView(Ui.p(this, "按电源键亮屏后，她会出现在锁屏上说一句话；点空白处关闭，几秒后或解锁后自动消失，不会自己点亮屏幕。"));
 
     l.addView(Ui.h2(this, "🤖 代理模式大脑"));
     l.addView(Ui.p(this, "代理模式（帮你操作）：长按她 →「🤖 代理模式（帮你操作）」，或在聊天框点 🤖 / 以「/代理」开头，说出要做的事，比如「打开设置把亮度调低」。她会读屏幕、让大模型决定下一步、再用无障碍去点按/输入/滑动，最多 25 步，气泡里随时可以「⏹ 停止代理」。付款、转账、发送消息、删除、安装卸载、输入密码等操作会先停下来请你确认。需要开启下方的无障碍服务。"));
@@ -214,8 +235,45 @@ public class SettingsActivity extends Activity {
   }
   private final Runnable mcpTick = new Runnable() { @Override public void run() { refreshMcp(); tick.postDelayed(this, 2000); } };
   @Override protected void onPause() { super.onPause(); CloudSync.autoBackup(this, 2 * 60_000L); tick.removeCallbacks(mcpTick); if (etMcpPort != null && applyMcpFields()) restartMcp(); }
-  @Override protected void onResume() { super.onResume(); syncRemoteUi(); refreshSync(); tick.removeCallbacks(mcpTick); tick.post(mcpTick); if (a11yState != null) a11yState.setText(Store.a11yOn(this) ? "✅ 无障碍服务已开启" : "⚠️ 无障碍服务未开启（免费模式、代理模式不可用）"); }
+  private String customSig = "";
+  @Override protected void onResume() { super.onResume(); Chars.reloadCustom(this); if (!customSig.equals(Chars.ids().toString())) { customSig = Chars.ids().toString(); List<String> ns = new ArrayList<>(); for (Chars.Ch c : Chars.ALL) ns.add(c.name + "（" + c.tag + "）"); spChar.setAdapter(adapter(ns)); cur = Chars.get(cur.id); spChar.setSelection(Chars.index(cur.id)); load(); } syncRemoteUi(); refreshSync(); tick.removeCallbacks(mcpTick); tick.post(mcpTick); if (a11yState != null) a11yState.setText(Store.a11yOn(this) ? "✅ 无障碍服务已开启" : "⚠️ 无障碍服务未开启（免费模式、代理模式不可用）"); }
 
+  private TextView wallStatus;
+  private static final String[] ROT_IDS = {"off", "unlock", "15", "30", "60", "180", "1440"};
+  private static final String[] ROT_NAMES = {"关闭（默认）", "每次解锁换一个", "每 15 分钟", "每 30 分钟", "每 1 小时", "每 3 小时", "每天"};
+  private Spinner choice(String key, String[] names, String[] ids, String def) {
+    Spinner s = new Spinner(this); s.setAdapter(adapter(java.util.Arrays.asList(names)));
+    int sel = java.util.Arrays.asList(ids).indexOf(st.sp().getString(key, def)); s.setSelection(Math.max(0, sel));
+    s.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+      @Override public void onItemSelected(AdapterView<?> a, View v, int i, long id) { if (!ids[i].equals(st.sp().getString(key, def))) { st.sp().edit().putString(key, ids[i]).remove("rot_last").apply(); refreshPet(); } }
+      @Override public void onNothingSelected(AdapterView<?> a) {}
+    });
+    return s;
+  }
+  private Spinner choiceInt(String key, String[] names, int[] vals, int def, Runnable after) {
+    Spinner s = new Spinner(this); s.setAdapter(adapter(java.util.Arrays.asList(names)));
+    int cur0 = st.sp().getInt(key, def), sel = 0; for (int i = 0; i < vals.length; i++) if (vals[i] == cur0) sel = i; s.setSelection(sel);
+    s.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+      @Override public void onItemSelected(AdapterView<?> a, View v, int i, long id) { if (vals[i] != st.sp().getInt(key, def)) { st.sp().edit().putInt(key, vals[i]).apply(); after.run(); } }
+      @Override public void onNothingSelected(AdapterView<?> a) {}
+    });
+    return s;
+  }
+  private void pickPool() {
+    Chars.reloadCustom(this);
+    final List<String> ids = Chars.ids(); final String[] names = new String[ids.size()]; final boolean[] on = new boolean[ids.size()];
+    java.util.Set<String> cur0 = RotationCore.parseIds(st.sp().getString("rot_pool", ""));
+    for (int i = 0; i < ids.size(); i++) { names[i] = Chars.ALL.get(i).name; on[i] = cur0.contains(ids.get(i)); }
+    new android.app.AlertDialog.Builder(this).setTitle("参与轮换的角色").setMultiChoiceItems(names, on, (d, i, c) -> on[i] = c)
+      .setNegativeButton("取消", null).setNeutralButton("全部", (d, w) -> { st.sp().edit().putString("rot_pool", "").apply(); toast("全部角色参与轮换"); })
+      .setPositiveButton("确定", (d, w) -> { List<String> sel = new ArrayList<>(); for (int i = 0; i < ids.size(); i++) if (on[i]) sel.add(ids.get(i));
+        st.sp().edit().putString("rot_pool", RotationCore.joinIds(sel)).apply(); toast(sel.isEmpty() ? "没选 = 全部角色参与" : "已选 " + sel.size() + " 个角色"); }).show();
+  }
+  private void wallTask(boolean set) {
+    wallStatus.setText(set ? "正在生成锁屏壁纸…" : "正在清除…");
+    new Thread(() -> { String m; try { if (set) m = LockScreen.setWallpaper(this); else { LockScreen.clearWallpaper(this); m = "已清除锁屏壁纸"; } } catch (Exception e) { m = "失败：" + e.getMessage(); }
+      final String fm = m; runOnUiThread(() -> wallStatus.setText(fm)); }, "wall").start();
+  }
   private ArrayAdapter<String> adapter(List<String> items) { ArrayAdapter<String> a = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, items); a.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item); return a; }
   private EditText edit() { EditText e = new EditText(this); e.setSingleLine(true); e.setTextSize(14); return e; }
   private Switch sw(String text, String key, boolean def) {

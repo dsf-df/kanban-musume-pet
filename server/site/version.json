@@ -1,6 +1,6 @@
 {
- "versionCode": 7,
- "versionName": "1.5.0",
- "apk": "https://blog.iorzn.com/downloads/kanbanmusume-pet.apk?v=8",
- "changelog": "• 新增：启动时检查更新（每天最多一次，可关闭）\n• 新增：内容库，新表情和新台词自动下载（先送上冬日台词 ❄️）\n• 新增：云同步（默认关闭，不用注册登录，用同步码加密备份设置和聊天记忆）\n• 聊天记忆现在会保存在本机"
+ "versionCode": 8,
+ "versionName": "1.6.0",
+ "apk": "https://blog.iorzn.com/downloads/kanbanmusume-pet.apk?v=9",
+ "changelog": "• 新增：自定义角色，用自己的 360° 分镜、表情、动作图片做看板娘，可导入导出角色包\n• 新增：锁屏显示（默认关闭），锁屏壁纸定时换成看板娘，亮屏时她出现在锁屏上\n• 新增：随机轮换表情和动作（默认开启），也可以定时或每次解锁随机换角色"
 }
