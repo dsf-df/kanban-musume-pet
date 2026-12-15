@@ -14,3 +14,5 @@ captures/
 
 # cloudflared binaries: fetched by tools/fetch-cloudflared.sh, not committed
 app/src/main/jniLibs/
+__pycache__/
+*.pyc
