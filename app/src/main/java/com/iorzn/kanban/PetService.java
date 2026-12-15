@@ -94,7 +94,7 @@ public class PetService extends Service {
   int overlayType() { return Build.VERSION.SDK_INT >= 26 ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY : WindowManager.LayoutParams.TYPE_PHONE; }
 
   @Override public void onCreate() {
-    super.onCreate(); running = true;
+    super.onCreate(); running = true; Library.apply(this); Library.autoRefresh(this); CloudSync.autoBackup(this);
     st = new Store(this); wm = (WindowManager) getSystemService(WINDOW_SERVICE); ch = Chars.get(st.charId());
     goForeground();
     buildPet(); buildPanel();
@@ -106,7 +106,7 @@ public class PetService extends Service {
 
   @Override public int onStartCommand(Intent i, int f, int id) {
     if (i != null && ACTION_STOP.equals(i.getAction())) { stopSelf(); return START_NOT_STICKY; }
-    if (i != null && ACTION_REFRESH.equals(i.getAction())) { goForeground(); ch = Chars.get(st.charId()); setBody(0); applySize(); }
+    if (i != null && ACTION_REFRESH.equals(i.getAction())) { goForeground(); cache.evictAll(); history.clear(); Library.apply(this); ch = Chars.get(st.charId()); setBody(0); applySize(); }
     return START_STICKY;
   }
 
@@ -141,7 +141,7 @@ public class PetService extends Service {
   // ---------------- pet window ----------------
   private Bitmap bmp(String path) {
     Bitmap b = cache.get(path); if (b != null) return b;
-    try (InputStream in = getAssets().open(path)) { b = BitmapFactory.decodeStream(in); if (b != null) cache.put(path, b); } catch (Exception ignored) {}
+    try (InputStream in = Library.open(this, path)) { b = BitmapFactory.decodeStream(in); if (b != null) cache.put(path, b); } catch (Exception ignored) {}
     return b;
   }
 
@@ -423,7 +423,7 @@ public class PetService extends Service {
     else for (String pre : new String[]{"/代理", "代理：", "代理:", "/agent"}) if (text.startsWith(pre)) { goal = text.substring(pre.length()).trim(); break; }
     if (goal != null) { if (goal.isEmpty()) { setAgentInput(true); return; } startAgent(goal); return; }
     final Chars.Ch c = ch; String m = st.mode(c);
-    List<Ai.Msg> hist = history.get(c.id); if (hist == null) { hist = new ArrayList<>(); history.put(c.id, hist); }
+    List<Ai.Msg> hist = history.get(c.id); if (hist == null) { hist = st.loadHistory(c.id); history.put(c.id, hist); }
     hist.add(new Ai.Msg("user", text)); while (hist.size() > 10) hist.remove(0);
     final List<Ai.Msg> snapshot = new ArrayList<>(hist);
     say("「" + text + "」\n" + c.name + " 思考中…", -1, 0);
@@ -452,7 +452,7 @@ public class PetService extends Service {
     if (e instanceof java.net.SocketTimeoutException) return "请求超时，稍后再试";
     return m;
   }
-  private void addAssistant(Chars.Ch c, String t) { List<Ai.Msg> hl = history.get(c.id); if (hl != null) { hl.add(new Ai.Msg("assistant", t)); while (hl.size() > 10) hl.remove(0); } }
+  private void addAssistant(Chars.Ch c, String t) { List<Ai.Msg> hl = history.get(c.id); if (hl != null) { hl.add(new Ai.Msg("assistant", t)); while (hl.size() > 10) hl.remove(0); st.saveHistory(c.id, hl); } }
   private void applyReply(Chars.Ch c, Ai.Reply r) {
     if (c != ch) return;
     if (r.pose >= 0) setBody(r.pose);

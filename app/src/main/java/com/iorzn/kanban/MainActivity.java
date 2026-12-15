@@ -27,7 +27,7 @@ public class MainActivity extends Activity {
     ScrollView sv = new ScrollView(this); sv.setBackgroundColor(0xFFF6F4FF);
     LinearLayout l = new LinearLayout(this); l.setOrientation(LinearLayout.VERTICAL); int p = Ui.dp(this, 20); l.setPadding(p, p, p, p); sv.addView(l);
     ImageView iv = new ImageView(this);
-    try (InputStream in = getAssets().open("c/gpt_b0.webp")) { iv.setImageBitmap(BitmapFactory.decodeStream(in)); } catch (Exception ignored) {}
+    try (InputStream in = Library.open(this, "c/gpt_b0.webp")) { iv.setImageBitmap(BitmapFactory.decodeStream(in)); } catch (Exception ignored) {}
     iv.setAdjustViewBounds(true); l.addView(iv, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 200)));
     l.addView(Ui.title(this, "看板娘 · 桌面宠物"));
     l.addView(Ui.p(this, "博客 blog.iorzn.com 的看板娘们（GPT 娘、Gemini 娘、Grok 娘、Claude 娘、大肥鱼）搬到手机桌面上啦。\n\n• 拖动她到任意位置，松手会自动贴边\n• 单击：和她聊天（语音或打字）/ 或直接打开对应 App\n• 双击：换表情和姿势\n• 长按：菜单（聊天、代理模式、换角色、大小、转一圈、设置、隐藏）\n\n🤖 新：代理模式（操控手机）——说一句「打开设置把亮度调低」，她会自己读屏幕、点按、输入、滑动帮你完成，大脑默认用 Meta 的 Muse 模型（需要你自己的 API Key）。代理模式需要开启无障碍服务（下面第 ④ 步）。付款、发消息、删除等操作会先问你。\n\n🔌 新：MCP 服务——在 设置 里打开后，Muse Code 等 AI 可以通过本机端口操控手机（同样需要无障碍服务）。\n\n🆕 v1.3：免费模式可以选 Muse App（Meta）聊天；代理模式大脑也可以选「Muse App（免费，模拟操作）」，不用 Key（比较慢，实验功能）。"));
@@ -43,8 +43,8 @@ public class MainActivity extends Activity {
     status = Ui.p(this, ""); l.addView(status);
     l.addView(Ui.h2(this, "小米 / 华为 / OPPO / vivo 用户注意"));
     l.addView(Ui.p(this, "国产系统常会在后台杀掉桌宠，或默认不让显示悬浮窗：\n• 小米/红米（MIUI/HyperOS）：设置 → 应用设置 → 看板娘 → 权限 → 打开「显示悬浮窗」「后台弹出界面」；省电策略选「无限制」；最近任务里下拉锁定。\n• 华为/荣耀（HarmonyOS/MagicOS）：设置 → 应用 → 看板娘 → 悬浮窗 打开；应用启动管理 → 关闭自动管理，打开「允许后台活动」。\n• OPPO/一加/realme（ColorOS）：设置 → 应用管理 → 看板娘 → 悬浮窗、耗电管理 → 允许后台运行。\n• vivo/iQOO（OriginOS）：i管家 → 应用管理 → 权限 → 悬浮窗；后台高耗电 → 允许。"));
-    TextView ver = Ui.p(this, "\n版本 1.4.1 · 开源：github.com/dsf-df/kanban-musume-pet"); l.addView(ver);
-    setContentView(sv);
+    TextView ver = Ui.p(this, "\n版本 1.5.0 · 开源：github.com/dsf-df/kanban-musume-pet"); l.addView(ver);
+    setContentView(sv); Updater.checkOnLaunch(this); Library.autoRefresh(this);
     if (getIntent().getBooleanExtra("askMic", false)) askMic();
   }
   private void askMic() { if (Build.VERSION.SDK_INT >= 23) requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 3); }

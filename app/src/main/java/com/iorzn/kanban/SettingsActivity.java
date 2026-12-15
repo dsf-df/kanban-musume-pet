@@ -28,7 +28,7 @@ public class SettingsActivity extends Activity {
   private Store st; private Chars.Ch cur;
   private Spinner spChar, spMode, spProv; private EditText etBase, etModel, etKey; private TextView keyState, modeHelp, a11yState;
   private LinearLayout apiBox; private final List<String> modeIds = new ArrayList<>();
-  private Switch swMcp, swMcpLan; private EditText etMcpPort; private TextView mcpToken, mcpSnippet, mcpStatus; private TextView tunStatus; private Switch swRemote; private TextView remoteState; private LinearLayout remoteBox; private boolean remoteSyncing; private final Handler tick = new Handler();
+  private Switch swMcp, swMcpLan; private EditText etMcpPort; private TextView mcpToken, mcpSnippet, mcpStatus; private TextView tunStatus; private TextView libStatus, syncStatus; private Switch swRemote; private TextView remoteState; private LinearLayout remoteBox; private boolean remoteSyncing; private final Handler tick = new Handler();
   private Spinner spAg; private EditText etAgBase, etAgModel, etAgKey; private Switch swAgVision; private TextView agKeyState; private int agLoaded = -1;
   private static final String[] AG_IDS = {Store.AG_MUSE, Store.AG_MUSE_APP, Store.AG_OPENAI, Store.AG_GEMINI, Store.AG_CUSTOM};
   private static final String[] AG_NAMES = {"Muse（Meta，默认）", "Muse App（免费，模拟操作）", "OpenAI", "Google Gemini", "自定义 OpenAI 兼容（中转站等）"};
@@ -125,6 +125,30 @@ public class SettingsActivity extends Activity {
     remoteBox.addView(Ui.btn(this, "📋 复制 settings.json 配置", v -> copy("settings.json", snippet()), false));
     mcpStatus = Ui.p(this, ""); remoteBox.addView(mcpStatus);
 
+    l.addView(Ui.h2(this, "🔄 更新与内容库"));
+    l.addView(sw("启动时自动检查新版本（每天最多一次）", "upd_auto", true));
+    l.addView(Ui.btn(this, "🔍 现在检查更新（当前 " + BuildInfo.name(this) + "）", v -> Updater.check(this, true), false));
+    l.addView(Ui.p(this, "内容库：新表情图片和新台词放在博客服务器上，看板娘会在后台自动下载（Wi-Fi 下才下图片），校验后缓存在本机；没网时用 App 自带的内容。"));
+    libStatus = Ui.p(this, Library.status(this)); l.addView(libStatus);
+    l.addView(Ui.btn(this, "⬇️ 立即刷新内容库", v -> {
+      libStatus.setText("正在刷新…");
+      new Thread(() -> { String msg; try { msg = Library.refresh(this, true); } catch (Exception e) { msg = "刷新失败：" + e.getMessage(); }
+        final String fm = msg; runOnUiThread(() -> { libStatus.setText(fm + "\n" + Library.status(this)); refreshPet(); }); }).start();
+    }, false));
+
+    l.addView(Ui.h2(this, "☁️ 云同步（默认关闭，不用注册登录）"));
+    l.addView(Ui.p(this, "打开后会生成一串只属于你的「同步码」，把设置和聊天记忆在手机上加密后备份到博客服务器（服务器看不到内容）。换手机时在新手机输入同步码即可恢复。不会同步 API Key、远程助手开关和访问密钥。同步码就是唯一的钥匙：请自己保存好，丢了就找不回备份，被别人拿到就能读取你的备份。"));
+    syncStatus = Ui.p(this, ""); syncStatus.setTextIsSelectable(true); l.addView(syncStatus);
+    l.addView(Ui.btn(this, "☁️ 开启云同步并立即备份", v -> syncTask(() -> CloudSync.enable(this)), true));
+    l.addView(Ui.btn(this, "📋 复制同步码", v -> { String c = CloudSync.code(this); if (c.isEmpty()) toast("还没有同步码，先开启云同步"); else copySecret(c, "同步码"); }, false));
+    l.addView(Ui.btn(this, "⬆️ 立即备份", v -> { if (!CloudSync.enabled(this)) { toast("先开启云同步"); return; } syncTask(() -> CloudSync.backup(this, true)); }, false));
+    l.addView(Ui.btn(this, "⬇️ 用同步码恢复（换手机时用）", v -> askRestore(), false));
+    l.addView(Ui.btn(this, "⏸ 关闭云同步", v -> { CloudSync.disable(this); refreshSync(); toast("已关闭（服务器上的备份还在，可以点下面删除）"); }, false));
+    l.addView(Ui.btn(this, "🗑 删除我的云端备份", v -> new android.app.AlertDialog.Builder(this).setTitle("删除云端备份？")
+        .setMessage("服务器上的加密备份会被永久删除，云同步也会关闭。本机的设置和聊天记忆不受影响。")
+        .setNegativeButton("取消", null).setPositiveButton("删除", (d, w) -> syncTask(() -> CloudSync.deleteRemote(this))).show(), false));
+    l.addView(Ui.btn(this, "🧹 清空本机聊天记忆", v -> { st.clearHistory(); refreshPet(); toast("已清空（云端要下次备份后才更新）"); }, false));
+
     l.addView(Ui.h2(this, "通用"));
     l.addView(sw("语音朗读她的回复（系统 TTS）", "tts", true));
     l.addView(sw("单击她时立刻开始听我说话（关掉则只弹出输入框）", "micOnTap", true));
@@ -189,8 +213,8 @@ public class SettingsActivity extends Activity {
     refreshMcp();
   }
   private final Runnable mcpTick = new Runnable() { @Override public void run() { refreshMcp(); tick.postDelayed(this, 2000); } };
-  @Override protected void onPause() { super.onPause(); tick.removeCallbacks(mcpTick); if (etMcpPort != null && applyMcpFields()) restartMcp(); }
-  @Override protected void onResume() { super.onResume(); syncRemoteUi(); tick.removeCallbacks(mcpTick); tick.post(mcpTick); if (a11yState != null) a11yState.setText(Store.a11yOn(this) ? "✅ 无障碍服务已开启" : "⚠️ 无障碍服务未开启（免费模式、代理模式不可用）"); }
+  @Override protected void onPause() { super.onPause(); CloudSync.autoBackup(this, 2 * 60_000L); tick.removeCallbacks(mcpTick); if (etMcpPort != null && applyMcpFields()) restartMcp(); }
+  @Override protected void onResume() { super.onResume(); syncRemoteUi(); refreshSync(); tick.removeCallbacks(mcpTick); tick.post(mcpTick); if (a11yState != null) a11yState.setText(Store.a11yOn(this) ? "✅ 无障碍服务已开启" : "⚠️ 无障碍服务未开启（免费模式、代理模式不可用）"); }
 
   private ArrayAdapter<String> adapter(List<String> items) { ArrayAdapter<String> a = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, items); a.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item); return a; }
   private EditText edit() { EditText e = new EditText(this); e.setSingleLine(true); e.setTextSize(14); return e; }
@@ -269,12 +293,36 @@ public class SettingsActivity extends Activity {
     if (tunStatus != null) { String ts = McpService.tunnelStatus(this); tunStatus.setText(ts.isEmpty() ? "⏸ 隧道未连接" : ts); }
   }
   /** Copy the access key marked sensitive (hidden from clipboard previews) and clear it after 60 s if still there. */
-  private void copySecret(String text) {
+  interface SyncJob { String run() throws Exception; }
+  private void syncTask(SyncJob j) {
+    syncStatus.setText("☁️ 处理中…");
+    new Thread(() -> { String msg; try { msg = j.run(); } catch (Exception e) { msg = "失败：" + e.getMessage(); }
+      final String fm = msg; runOnUiThread(() -> { refreshSync(); syncStatus.append("\n" + fm); }); }, "sync-ui").start();
+  }
+  private void refreshSync() {
+    if (syncStatus == null) return;
+    String c = CloudSync.code(this);
+    syncStatus.setText(CloudSync.status(this) + (c.isEmpty() ? "" : "\n同步码：" + c.substring(0, 4) + "-****-…（点「复制同步码」获取完整内容）"));
+  }
+  private void askRestore() {
+    final EditText et = edit(); et.setHint("例如 ABCD-EFGH-…（32 个字符）"); et.setSingleLine(true);
+    new android.app.AlertDialog.Builder(this).setTitle("输入同步码恢复")
+      .setMessage("会用备份覆盖本机的设置和聊天记忆（API Key 和远程助手设置不变）。").setView(et)
+      .setNegativeButton("取消", null)
+      .setPositiveButton("恢复", (d, w) -> { String code = et.getText().toString(); syncTask(() -> { String r = CloudSync.restore(this, code); runOnUiThread(() -> { refreshPet(); recreate(); }); return r; }); }).show();
+  }
+  private void refreshPet() {
+    if (!PetService.running) return;
+    Intent i = new Intent(this, PetService.class).setAction(PetService.ACTION_REFRESH);
+    if (Build.VERSION.SDK_INT >= 26) startForegroundService(i); else startService(i);
+  }
+  private void copySecret(String text) { copySecret(text, "访问密钥"); }
+  private void copySecret(String text, String label) {
     android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-    android.content.ClipData cd = android.content.ClipData.newPlainText("访问密钥", text);
+    android.content.ClipData cd = android.content.ClipData.newPlainText(label, text);
     if (android.os.Build.VERSION.SDK_INT >= 24) { android.os.PersistableBundle pb = new android.os.PersistableBundle(); pb.putBoolean("android.content.extra.IS_SENSITIVE", true); cd.getDescription().setExtras(pb); }
     cm.setPrimaryClip(cd);
-    toast("已复制访问密钥（60 秒后自动清除）。只粘贴到 Muse 的安全凭据框，不要发在聊天里");
+    toast("访问密钥".equals(label) ? "已复制访问密钥（60 秒后自动清除）。只粘贴到 Muse 的安全凭据框，不要发在聊天里" : "已复制" + label + "（60 秒后自动从剪贴板清除），请抄写或存到安全的地方");
     tick.postDelayed(() -> {
       try { android.content.ClipData c = cm.getPrimaryClip(); if (c != null && c.getItemCount() > 0 && text.contentEquals(c.getItemAt(0).coerceToText(this))) { if (android.os.Build.VERSION.SDK_INT >= 28) cm.clearPrimaryClip(); else cm.setPrimaryClip(android.content.ClipData.newPlainText("", "")); } } catch (Exception ignored) {}
     }, 60000);

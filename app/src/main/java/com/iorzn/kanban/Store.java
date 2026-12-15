@@ -160,6 +160,20 @@ public final class Store {
     e.apply();
   }
 
+  // ---- 聊天记忆（每个角色最近 10 条，可随云同步备份） ----
+  public java.util.List<Ai.Msg> loadHistory(String charId) {
+    java.util.List<Ai.Msg> l = new java.util.ArrayList<>();
+    try { org.json.JSONArray a = new org.json.JSONArray(sp.getString("hist_" + charId, "[]"));
+      for (int i = 0; i < a.length(); i++) { org.json.JSONObject o = a.getJSONObject(i); l.add(new Ai.Msg(o.getString("r"), o.getString("t"))); } } catch (Exception ignored) {}
+    return l;
+  }
+  public void saveHistory(String charId, java.util.List<Ai.Msg> l) {
+    org.json.JSONArray a = new org.json.JSONArray();
+    try { for (Ai.Msg m : l) a.put(new org.json.JSONObject().put("r", m.role).put("t", m.text.length() > 2000 ? m.text.substring(0, 2000) : m.text)); } catch (Exception ignored) {}
+    sp.edit().putString("hist_" + charId, a.toString()).apply();
+  }
+  public void clearHistory() { android.content.SharedPreferences.Editor e = sp.edit(); for (String k : sp.getAll().keySet()) if (k.startsWith("hist_")) e.remove(k); e.apply(); }
+
   // ---- MCP 服务 ----
   public boolean mcpEnabled() { return sp.getBoolean("mcp_on", false); }
   public void setMcpEnabled(boolean b) { sp.edit().putBoolean("mcp_on", b).apply(); }
