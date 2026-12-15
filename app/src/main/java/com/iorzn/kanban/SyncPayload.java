@@ -13,7 +13,7 @@ import java.util.Map;
 public final class SyncPayload {
   private static final String[] EXACT = {"char", "size", "tts", "micOnTap", "freeform", "voiceEntry", "autopose", "voice", "mic",
       "muse_pkg", "ag_prov", "ag_base", "ag_model", "ag_vision", "upd_auto",
-      "rot_mode", "rot_pool", "idle_on"};
+      "rot_mode", "rot_pool", "idle_on", "shake_vib"};
   private static final String[] PREFIX = {"mode_", "target_", "base_", "model_", "prov_", "hist_", "cpet_"};
   private static final String[] DENY = {"key_", "agkey_", "mcp_", "remote_", "sync_", "kanban_k", "lib_", "upd_last", "upd_skip", "lock_", "rot_last"};
   private SyncPayload() {}

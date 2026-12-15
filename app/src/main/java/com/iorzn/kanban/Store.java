@@ -111,8 +111,26 @@ public final class Store {
   /** 免费模式 / 直接打开 的目标 App：own = 角色自己的官方 App，muse = Meta 的 Muse App。 */
   public String target(Chars.Ch c) { if (c.app.isEmpty()) return "muse"; return sp.getString("target_" + c.id, "own"); }
   public void setTarget(String id, String t) { sp.edit().putString("target_" + id, t).apply(); }
-  public String appPkg(Chars.Ch c) { return "muse".equals(target(c)) ? musePkg() : c.app; }
-  public String appName(Chars.Ch c) { return "muse".equals(target(c)) ? "Muse" : c.appName; }
+  /** App that free mode / voice chat talks to: the user's explicit choice, else her own app, else any installed AI app. {pkg, name} */
+  public String[] freeApp(Chars.Ch c) {
+    if (sp.contains("target_" + c.id)) return "muse".equals(target(c)) ? new String[]{musePkg(), "Muse"} : new String[]{c.app, c.appName};
+    java.util.Set<String> inst = new java.util.HashSet<>();
+    for (String[] a : ChatCore.APPS) { String p = "MUSE".equals(a[0]) ? musePkg() : a[0]; if (Launch.installed(ctx, p)) inst.add(p); }
+    if (!c.app.isEmpty() && Launch.installed(ctx, c.app)) inst.add(c.app);
+    return ChatCore.pickApp(c.app, c.appName, musePkg(), inst);
+  }
+  public String appPkg(Chars.Ch c) { return freeApp(c)[0]; }
+  public String appName(Chars.Ch c) { return freeApp(c)[1]; }
+  /**
+   * Mode used for CHAT (menu 💬, voice chat). 「直接打开 App」 and a never-chosen 「仅桌宠」 answer through free mode, so chat works with no key.
+   * Only an explicitly chosen 「仅桌宠」 stays silent (and then the bubble offers a button to switch).
+   */
+  public String chatMode(Chars.Ch c) {
+    String m = mode(c);
+    if (M_OPEN.equals(m)) return M_FREE;
+    if (M_NONE.equals(m) && !sp.contains("mode_" + c.id)) return M_FREE;
+    return m;
+  }
   public String agProv() { return sp.getString("ag_prov", AG_MUSE); }
   public String agRawBase() { return sp.getString("ag_base", ""); }
   public String agRawModel() { return sp.getString("ag_model", ""); }

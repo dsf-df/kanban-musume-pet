@@ -25,7 +25,7 @@ public final class CfTunnel {
   private volatile Process proc; private volatile boolean wanted; private Thread loop;
   public volatile String url = "", state = "", error = ""; public volatile boolean ready = false;
   private final ArrayDeque<String> log = new ArrayDeque<>();
-  private String lastUrl = "";
+  private String lastUrl = ""; private volatile long notReadySince = System.currentTimeMillis();
 
   public CfTunnel(Context c, int port, Listener l) { ctx = c.getApplicationContext(); this.port = port; listener = l; }
 
@@ -34,7 +34,7 @@ public final class CfTunnel {
 
   public synchronized void start() {
     if (wanted) return;
-    wanted = true; error = ""; state = "启动中…";
+    wanted = true; error = ""; state = "启动中…"; notReadySince = System.currentTimeMillis();
     loop = new Thread(this::run, "cf-tunnel"); loop.setDaemon(true); loop.start();
   }
 
@@ -45,6 +45,12 @@ public final class CfTunnel {
     if (loop != null) loop.interrupt();
   }
   public boolean wanted() { return wanted; }
+  /** Watchdog (called every minute while the user has the tunnel on): restart it if the worker died or it has been down too long. */
+  public synchronized void watchdog() {
+    if (!wanted) return;
+    if (loop == null || !loop.isAlive()) { error = ""; state = "隧道线程停了，重新启动…"; notReadySince = System.currentTimeMillis(); loop = new Thread(this::run, "cf-tunnel"); loop.setDaemon(true); loop.start(); return; }
+    if (!ready && System.currentTimeMillis() - notReadySince > 150_000L) { Process p = proc; notReadySince = System.currentTimeMillis(); if (p != null) { state = "连不上，重启 cloudflared…"; p.destroy(); } }
+  }
 
   private void run() {
     long backoff = 3000; int quickFails = 0;
@@ -60,7 +66,7 @@ public final class CfTunnel {
         env.put("TMPDIR", ctx.getCacheDir().getAbsolutePath());
         env.put("NO_AUTOUPDATE", "true");
         pb.directory(ctx.getFilesDir()); pb.redirectErrorStream(true);
-        ready = false; url = ""; state = "正在向 Cloudflare 申请临时网址…";
+        ready = false; url = ""; notReadySince = System.currentTimeMillis(); state = "正在向 Cloudflare 申请临时网址…";
         Process p = pb.start(); proc = p;
         BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8));
         String line;
@@ -71,7 +77,7 @@ public final class CfTunnel {
             url = m.group(); state = "已拿到网址，正在建立连接…";
           }
           if (line.contains("Registered tunnel connection") && !url.isEmpty() && !ready) {
-            ready = true; state = "已连接"; error = ""; backoff = 3000; quickFails = 0;
+            ready = true; notReadySince = 0; state = "已连接"; error = ""; backoff = 3000; quickFails = 0;
             boolean changed = !lastUrl.isEmpty() && !lastUrl.equals(url); lastUrl = url;
             if (listener != null) try { listener.onUrl(url, changed); } catch (Exception ignored) {}
           }
@@ -82,7 +88,7 @@ public final class CfTunnel {
         }
         int code = p.waitFor(); proc = null;
         if (!wanted) break;
-        ready = false;
+        ready = false; notReadySince = System.currentTimeMillis();
         if (error.isEmpty()) error = "cloudflared 退出（代码 " + code + "）：" + tail();
       } catch (InterruptedException e) { break; }
       catch (Exception e) { error = "无法启动 cloudflared：" + e.getMessage(); }

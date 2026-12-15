@@ -8,6 +8,7 @@
   <uses-permission android:name="android.permission.INTERNET"/>
   <uses-permission android:name="android.permission.RECORD_AUDIO"/>
   <uses-permission android:name="android.permission.SET_WALLPAPER"/>
+  <uses-permission android:name="android.permission.VIBRATE"/>
   <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT"/>
   <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
   <queries>
@@ -36,6 +37,7 @@
         android:noHistory="true" android:launchMode="singleInstance" android:taskAffinity="com.iorzn.kanban.lock"
         android:theme="@android:style/Theme.Translucent.NoTitleBar.Fullscreen"/>
     <receiver android:name=".LockScreen$LockReceiver" android:exported="false"/>
+    <receiver android:name=".MuseCopyReceiver" android:exported="false"/>
     <receiver android:name=".LockScreen$BootReceiver" android:exported="true">
       <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED"/><action android:name="android.intent.action.MY_PACKAGE_REPLACED"/></intent-filter>
     </receiver>

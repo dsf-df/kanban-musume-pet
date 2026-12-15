@@ -6,13 +6,13 @@
 
 ## 下载安装
 
-- 下载：[kanbanmusume-pet.apk](https://blog.iorzn.com/downloads/kanbanmusume-pet.apk?v=10)，或到 [Releases](https://github.com/dsf-df/kanban-musume-pet/releases) 下载
+- 下载：[kanbanmusume-pet.apk](https://blog.iorzn.com/downloads/kanbanmusume-pet.apk?v=11)，或到 [Releases](https://github.com/dsf-df/kanban-musume-pet/releases) 下载
 - 安装时允许「安装未知来源应用」
 - 打开 App，按提示授权：悬浮窗（必需）、通知、麦克风（语音可选）、无障碍（免费模式 / 代理模式需要）。Android 13+ 开无障碍提示「受限设置」时，先到 设置 → 应用 → 看板娘 → 右上角 ⋮ →「允许受限制的设置」
 
 ## 怎么玩
 
-- **单击**：随机换表情或动作　**双击**：换表情说台词　**长按**：菜单（聊天、打开她对应的 App 等）　**按住 3 秒**：语音聊天（她会回答并朗读）　**拖动**：松手自动贴边
+- **单击**：调戏（随机换表情或动作，她回一句符合性格的话）　**按住来回晃**：手机振动，松手她会头晕（设置可关）　**双击**：换表情说台词　**长按**：菜单（聊天、打开她对应的 App 等）　**按住 3 秒**：语音聊天（她会回答并朗读）　**拖动**：松手自动贴边
 - 每个角色可在 设置 里选单击方式：**直接打开 App** / **免费模式**（无障碍替你操作官方 App）/ **API**（自己的 Key）/ **仅桌宠**
 
 ![表情](docs/images/expressions.png)
@@ -81,6 +81,12 @@ Muse App 的连接器跑在 Meta 云端，连不到手机本机端口，所以�
 **A. 全本地（Termux + Muse Code）**：把上面内容写进 Termux 里的 `~/.config/muse/settings.json`，再运行 `muse`，对它说「打开设置把亮度调低」。⚠️ Muse Code 官方只支持 macOS / Linux / Windows，官方安装包在安卓上可能因系统限制跑不起来（未实测）；可以试 `proot-distro` 装 Debian 后用官方脚本 `curl -fsSL https://dev.meta.ai/install.sh | bash`，或社区非官方打包 [Twilight0/muse-code](https://github.com/Twilight0/muse-code)（风险自负）。电脑上的 Muse Code 也行：打开「允许局域网访问」，把地址换成手机局域网 IP。
 
 **B. 云端 Muse App**：直接用上面 v1.4 的「🌐 连接 Muse（免费隧道）」。
+
+## v1.6.2
+
+- 单击统一为「调戏」；按住来回晃她 → 手机振动 + 头晕台词（设置「晃动振动」，默认开）
+- 聊天缺什么（无障碍 / 没装 App / 没填 Key）就在气泡里给按钮，不再是死胡同；「直接打开 App」模式的聊天和语音聊天自动走免费模式
+- Muse 隧道掉线会自动重启；网址变了会弹通知，点一下复制新的 Muse 设置
 
 ![360° 转身](docs/images/turnaround.png)
 

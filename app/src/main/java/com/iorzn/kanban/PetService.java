@@ -10,6 +10,9 @@ import android.app.PendingIntent;
 import android.app.Service;
 import android.content.BroadcastReceiver;
 import android.content.Context;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.media.AudioManager;
 import android.content.IntentFilter;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -76,7 +79,7 @@ public class PetService extends Service {
   private FrameLayout petRoot; private ImageView pet; private WindowManager.LayoutParams petLp;
   private LinearLayout panel; private WindowManager.LayoutParams panelLp; private boolean panelAdded = false;
   private LinearLayout bubbleBox, chatRow, menuBox; private ImageView avatar; private TextView bubName, bubText; private ScrollView bubScroll;
-  private EditText input; private Button mic, agentToggle;
+  private EditText input; private Button mic, agentToggle, actBtn;
   private LinearLayout agentRow; private Button agYes, agNo, agStop;
   private volatile Agent agent; private boolean agentInput = false, agentAsking = false;
   interface ConfirmCb { void done(boolean ok); }
@@ -103,7 +106,7 @@ public class PetService extends Service {
     buildPet(); buildPanel();
     DriveService.overlayHook = this::overlayModeSync; instance = this;
     tts = new TextToSpeech(this, s -> { if (s == TextToSpeech.SUCCESS) { int r = tts.setLanguage(Locale.SIMPLIFIED_CHINESE); ttsReady = r >= 0; } });
-    h.postDelayed(() -> greet(), 600);
+    h.postDelayed(() -> greet(), 600); h.postDelayed(this::firstRunGuide, 6000); h.postDelayed(this::museStaleNotice, 10000);
     schedulePose(); registerScreen(); scheduleIdle(); scheduleRot(); LockScreen.schedule(this);
   }
 
@@ -177,13 +180,13 @@ public class PetService extends Service {
           case MotionEvent.ACTION_DOWN: dragging = false; holdStart(); dx = e.getRawX(); dy = e.getRawY(); sx = petLp.x; sy = petLp.y; lastMoveX = dx; lastMoveY = dy; break;
           case MotionEvent.ACTION_MOVE:
             if (!dragging && (Math.abs(e.getRawX() - dx) > slop * 1.5f || Math.abs(e.getRawY() - dy) > slop * 1.5f)) {
-              dragging = true; holdCancel(); MotionEvent c = MotionEvent.obtain(e); c.setAction(MotionEvent.ACTION_CANCEL); gd.onTouchEvent(c); c.recycle();
+              dragging = true; holdCancel(); if (shake != null) shake.reset(); shaking = false; MotionEvent c = MotionEvent.obtain(e); c.setAction(MotionEvent.ACTION_CANCEL); gd.onTouchEvent(c); c.recycle();
             }
-            if (dragging) { faceMove(e); petLp.x = (int) (sx + e.getRawX() - dx); petLp.y = (int) (sy + e.getRawY() - dy); wm.updateViewLayout(petRoot, petLp); placePanel(); return true; }
+            if (dragging) { shakeFeed(e); faceMove(e); petLp.x = (int) (sx + e.getRawX() - dx); petLp.y = (int) (sy + e.getRawY() - dy); wm.updateViewLayout(petRoot, petLp); placePanel(); return true; }
             break;
           case MotionEvent.ACTION_UP: case MotionEvent.ACTION_CANCEL:
             holdCancel(); if (holdFired) { holdFired = false; gd.onTouchEvent(e); return true; }
-            if (dragging) { dragging = false; snap(true); h.removeCallbacks(faceFront); h.postDelayed(faceFront, 700); return true; }
+            if (dragging) { dragging = false; if (shaking) shakeEndNow(); else if (shake != null) shake.reset(); snap(true); h.removeCallbacks(faceFront); h.postDelayed(faceFront, 700); return true; }
         }
         if (!dragging) gd.onTouchEvent(e);
         return true;
@@ -366,6 +369,8 @@ public class PetService extends Service {
     bubbleBox.addView(col, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
     bubbleBox.setOnClickListener(v -> { if (chatRow.getVisibility() != View.VISIBLE && aiMode()) openChat(false); });
     panel.addView(bubbleBox);
+    actBtn = btn("", v -> {}); actBtn.setVisibility(View.GONE); actBtn.setTextSize(14);
+    LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT); alp.topMargin = dp(8); panel.addView(actBtn, alp);
 
     chatRow = new LinearLayout(this); chatRow.setOrientation(LinearLayout.HORIZONTAL); chatRow.setGravity(Gravity.CENTER_VERTICAL); chatRow.setPadding(0, dp(8), 0, 0);
     mic = btn("🎤", v -> toggleMic());
@@ -419,6 +424,7 @@ public class PetService extends Service {
   }
 
   private void say(String text, int faceIdx, long ms) {
+    if (actBtn != null) actBtn.setVisibility(View.GONE);
     if (faceIdx >= 0) setFace(faceIdx);
     bubName.setText(ch.name + (ch.faceNames.length > face ? " · " + ch.faceNames[face] : ""));
     bubText.setText(text); bubScroll.scrollTo(0, 0);
@@ -428,14 +434,14 @@ public class PetService extends Service {
   }
   private void hideBubbleNow() {
     if (chatRow.getVisibility() == View.VISIBLE || listening || recording || agent != null || pendingRemote != null) return;
-    bubbleBox.setVisibility(View.GONE); refreshPanel();
+    bubbleBox.setVisibility(View.GONE); if (actBtn != null) actBtn.setVisibility(View.GONE); refreshPanel();
   }
 
   private void greet() { Chars.Line l = pick(ch.lines); say(l.text, l.face, 3500); }
   private Chars.Line pick(List<Chars.Line> l) { return l.get(rnd.nextInt(l.size())); }
 
   // ---------------- gestures ----------------
-  private boolean aiMode() { String m = st.mode(ch); return Store.M_API.equals(m) || Store.M_FREE.equals(m); }
+  private boolean aiMode() { String m = st.chatMode(ch); return Store.M_API.equals(m) || Store.M_FREE.equals(m); }
 
   private void onTap() {
     reactUntil = System.currentTimeMillis() + 8000;
@@ -445,29 +451,120 @@ public class PetService extends Service {
     randomReact();
   }
 
-  /** Start a chat (from the menu 💬). Single tap swaps expression / action; holding 3 s starts voice chat. */
-  private void startChat() {
-    String m = st.mode(ch);
-    if (Store.M_API.equals(m) && !st.hasKey(ch)) { say("还没设置 " + ch.name + " 的 API Key～长按我 → 设置，填好就能聊天啦。", -1, 5000); return; }
+  // ---------------- 聊天前检查：缺什么就说清楚，并给一个能点的按钮 ----------------
+  private static final class Problem { final String text, label; final Runnable act; Problem(String t, String l, Runnable a) { text = t; label = l; act = a; } }
+  private void sayAction(String text, String label, final Runnable act) {
+    say(text, -1, 16000); actBtn.setText(label);
+    actBtn.setOnClickListener(v -> { actBtn.setVisibility(View.GONE); try { act.run(); } catch (Exception e) { say("没能打开：" + e.getMessage() + "，请手动到 系统设置 里操作。", -1, 5000); } });
+    actBtn.setVisibility(View.VISIBLE); refreshPanel();
+  }
+  private void sayProblem(Problem p) { sayAction(p.text, p.label, p.act); }
+  private void go(Intent i) { try { startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (Exception e) { say("打不开这个设置页，请手动到 系统设置 里操作。", -1, 4500); } }
+  private void installApp(String pkg) {
+    for (String u : ChatCore.installUrls(pkg)) { try { startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(u)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return; } catch (Exception ignored) {} }
+    String w = Launch.webUrl(pkg); if (w != null) go(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(w)));
+  }
+  /** null = chat can work right now. Free mode (also used for 「直接打开 App」) needs: accessibility service on and running, plus any installed + logged-in AI app. */
+  private Problem chatProblem(final Chars.Ch c) {
+    String m = st.chatMode(c);
     if (Store.M_FREE.equals(m)) {
-      if (!Store.a11yOn(this) || DriveService.instance == null) { say("免费模式要先开启无障碍服务：长按我 → 设置 → 开启「看板娘·免费模式」。", -1, 5500); return; }
-      if (!Launch.installed(this, st.appPkg(ch))) { say("手机上还没装 " + st.appName(ch) + " App（或没登录），免费模式用不了～", -1, 4500); return; }
+      final Runnable a11y = () -> go(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS));
+      if (!Store.a11yOn(this)) return new Problem("聊天要用「免费模式」：先开启无障碍服务「看板娘·免费模式」，我才能去 " + st.appName(c) + " 里替你问。\n（Android 13+ 若提示「受限设置」：先到 应用信息 → 右上角 ⋮ →「允许受限制的设置」）", "去开启无障碍", a11y);
+      if (DriveService.instance == null) return new Problem("无障碍服务好像没在运行（可能被系统关掉了）：到无障碍设置里把「看板娘·免费模式」关掉再重新打开。", "去无障碍设置", a11y);
+      final String pkg = st.appPkg(c), an = st.appName(c);
+      if (!Launch.installed(this, pkg)) return new Problem("免费模式要借一个 AI App 来回答，但手机上没找到 " + an + "。装好并登录 ChatGPT / Gemini / Claude 里任意一个就行。", "去安装 " + an, () -> installApp(pkg));
+      return null;
     }
+    if (Store.M_API.equals(m)) {
+      if (st.hasKey(c) || chatCfg(c) != null) return null;
+      return new Problem("「API」模式还没填 API Key。", "去填 Key", () -> go(new Intent(this, SettingsActivity.class)));
+    }
+    return new Problem("现在是「仅桌宠」模式，不聊天。", "改成免费模式并聊天", () -> { st.setMode(c.id, Store.M_FREE); startChat(); });
+  }
+  private void firstRunGuide() {
+    if (st.sp().getBoolean("guide162", false)) return;
+    st.sp().edit().putBoolean("guide162", true).apply();
+    Problem p = chatProblem(ch); if (p != null && bubbleBox.getVisibility() != View.VISIBLE && agent == null) sayProblem(p);
+  }
+  /** v1.4.1 keeps the tunnel off after a restart; just tell her owner (once per version) that it dropped and how to reconnect. */
+  private void museStaleNotice() {
+    int ver = BuildInfo.code(this);
+    if (!st.remoteAllowed() || !st.mcpTunnel() || McpService.running || st.sp().getInt("mcp_stale_ver", 0) == ver || agent != null) return;
+    st.sp().edit().putInt("mcp_stale_ver", ver).apply();
+    sayAction("🌐 上次开着的 Muse 隧道，因为 App 更新或重启已经断开了（出于安全，不会自己重新打开）。要继续用，请重新连接；网址会变，要把新设置再发给 Muse。", "重新连接 Muse", this::connectMuse);
+  }
+
+  /** Start a chat (from the menu 💬). Single tap pokes her; holding 3 s starts voice chat. */
+  private void startChat() {
+    Problem p = chatProblem(ch); if (p != null) { sayProblem(p); return; }
     openChat(st.micOnTap());
   }
 
   // ---------------- 单击：随机换一个表情或动作 ----------------
-  private int lastReact = -1;
+  private int lastReact = -1; private String lastLine = null; private final List<Long> tapTimes = new ArrayList<>();
+  private int faceByName(String mood) {
+    for (int i = 0; i < ch.faceNames.length && i < ch.faces; i++) if (ch.faceNames[i].contains(mood) || mood.contains(ch.faceNames[i])) return i;
+    return -1;
+  }
+  /** 单击 = 调戏：random expression or action (never the same twice in a row) plus a short line in her own voice (never the same twice in a row). */
   private void randomReact() {
+    long now = System.currentTimeMillis(); tapTimes.add(now); while (tapTimes.size() > 12) tapTimes.remove(0);
+    boolean rapid = Tease.rapid(tapTimes, now, 5000, 4);
     boolean custom = ch instanceof CustomPets.CustomCh;
     int exprs = custom ? (((CustomPets.CustomCh) ch).hasExprArt() ? ch.faces : 0) : (ch.faces > 1 ? ch.faces : 0);
-    int acts = actionNames().size() - 1; // minus 转一圈, it takes too long for a tap
-    int k = RotationCore.tapPick(exprs, acts, lastReact, rnd); if (k < 0) return;
-    lastReact = k; reactUntil = System.currentTimeMillis() + 9000; stopAction();
-    if (k < exprs) {
-      setFace(k);
-      if (custom) exprOnBody(k, 5000); else if (ch.bodies > 1) setBody(RotationCore.nextIndex(body, ch.bodies, rnd));
-    } else playAction(1 + (k - exprs));
+    int acts = actionNames().size() - 1; // minus 转一圈, it takes too long for a poke
+    int k = RotationCore.tapPick(exprs, acts, lastReact, rnd);
+    reactUntil = now + 9000; stopAction();
+    String text; String mood = "";
+    if (custom) { // her own lines are her personality
+      List<Chars.Line> pool = new ArrayList<>(); for (Chars.Line x : ch.lines) if (!x.text.equals(lastLine)) pool.add(x);
+      Chars.Line l = pool.isEmpty() ? pick(ch.lines) : pick(pool); text = l.text; mood = l.mood;
+    } else { Tease.Line l = Tease.pick(ch.id, rapid, lastLine, rnd); text = l.text; mood = l.mood; }
+    lastLine = text;
+    int f = -1;
+    if (k >= 0) {
+      lastReact = k;
+      if (k < exprs) { f = k; if (custom) exprOnBody(k, 5000); else if (ch.bodies > 1) setBody(RotationCore.nextIndex(body, ch.bodies, rnd)); }
+      else playAction(1 + (k - exprs));
+    }
+    if (f < 0) f = faceByName(mood);
+    say(text, f, 4500);
+  }
+
+  // ---------------- 晃动：振动 + 头晕 ----------------
+  private ShakeCore shake; private boolean shaking = false, shakeHadVib = false; private long lastPulse = 0; private String lastDizzy = null;
+  private final Runnable shakeEnd = this::shakeEndNow;
+  private boolean vibAllowed() {
+    if (!st.sp().getBoolean("shake_vib", true)) return false;
+    try {
+      AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE); if (am != null && am.getRingerMode() == AudioManager.RINGER_MODE_SILENT) return false; // 静音 / 勿扰：不振动
+      if (android.provider.Settings.System.getInt(getContentResolver(), android.provider.Settings.System.HAPTIC_FEEDBACK_ENABLED, 1) == 0) return false; // 系统关了触感反馈
+    } catch (Exception ignored) {}
+    return true;
+  }
+  @SuppressWarnings("deprecation")
+  private void pulse() {
+    long now = System.currentTimeMillis(); if (now - lastPulse < 80) return; lastPulse = now;
+    try {
+      Vibrator v = (Vibrator) getSystemService(VIBRATOR_SERVICE); if (v == null || !v.hasVibrator() || !vibAllowed()) return;
+      if (Build.VERSION.SDK_INT >= 26) v.vibrate(VibrationEffect.createOneShot(30, 110), new android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_ASSISTANCE_SONIFICATION).setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
+      else v.vibrate(30);
+      shakeHadVib = true;
+    } catch (Exception ignored) {}
+  }
+  private void shakeFeed(MotionEvent e) {
+    if (shake == null) shake = new ShakeCore(dp(22));
+    if (shake.feed(e.getRawX(), e.getRawY(), System.currentTimeMillis())) { shaking = true; pulse(); h.removeCallbacks(shakeEnd); h.postDelayed(shakeEnd, 700); }
+  }
+  private void shakeEndNow() {
+    h.removeCallbacks(shakeEnd);
+    boolean was = shaking; shaking = false; if (shake != null) shake.reset();
+    if (!was) return;
+    reactUntil = System.currentTimeMillis() + 9000; stopAction();
+    Tease.Line l = Tease.dizzy(ch.id, lastDizzy, rnd); lastDizzy = l.text;
+    int f = faceByName("惊讶"); if (f < 0) f = faceByName(l.mood);
+    pet.animate().rotation(-14).setDuration(110).withEndAction(() -> pet.animate().rotation(14).setDuration(160).withEndAction(() -> pet.animate().rotation(-7).setDuration(140).withEndAction(() -> pet.animate().rotation(0).setDuration(120).start()).start()).start()).start();
+    say(l.text, f, 4500);
   }
 
   // ---------------- 按住 3 秒：语音聊天 ----------------
@@ -477,12 +574,7 @@ public class PetService extends Service {
     reactUntil = System.currentTimeMillis() + 15000;
     if (listening || recording) { toggleMic(); return; }
     if (agent != null) { say("代理模式还在进行中，先停下再聊吧～", -1, 3000); return; }
-    String m = st.mode(ch);
-    if (Store.M_FREE.equals(m)) {
-      if (!Store.a11yOn(this) || DriveService.instance == null) { say("免费模式要先开启无障碍服务：长按我 → 设置 → 开启「看板娘·免费模式」。", -1, 5500); return; }
-    } else if (chatCfg(ch) == null) {
-      say("语音聊天需要能联网回答：长按我 → ⚙️ 设置，给任意一个角色填好 API Key（或开免费模式），我就能和你说话啦。", -1, 7000); return;
-    }
+    Problem p = chatProblem(ch); if (p != null) { sayProblem(p); return; }
     startListening();
   }
   /** Result from the system voice-input screen (VoiceInputActivity). Empty = nothing heard / cancelled. */
@@ -529,7 +621,7 @@ public class PetService extends Service {
   private void openCharApp() {
     reactUntil = System.currentTimeMillis() + 8000;
     if (ch.app.isEmpty()) { say(ch.name + " 没有对应的官方 App 哦～", -1, 3500); return; }
-    String pkg = st.appPkg(ch), an = st.appName(ch);
+    String pkg = ch.app, an = ch.appName; // her own app (the menu item is only shown when she has one)
     boolean had = Launch.installed(this, pkg);
     int r = Launch.openOrWeb(this, pkg, st.sp().getBoolean("voiceEntry", false));
     if (r == Launch.OPENED_APP) say("帮你打开 " + an + " 啦～", -1, 2500);
@@ -559,7 +651,7 @@ public class PetService extends Service {
     addRow(btn("📏 大小", v -> sizeMenu()), btn("🔄 转一圈", v -> { menuBox.setVisibility(View.GONE); refreshPanel(); spin(); }), btn("🎬 动作", v -> actionMenu()));
     addRow(btn("⚙️ 设置", v -> { menuBox.setVisibility(View.GONE); refreshPanel(); startActivity(new Intent(this, SettingsActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }),
         btn("🙈 隐藏", v -> stopSelf()));
-    if (!ch.app.isEmpty()) addRow(btn("📱 打开 " + st.appName(ch), v -> { menuBox.setVisibility(View.GONE); refreshPanel(); openCharApp(); }));
+    if (!ch.app.isEmpty()) addRow(btn("📱 打开 " + ch.appName, v -> { menuBox.setVisibility(View.GONE); refreshPanel(); openCharApp(); }));
     addRow(btn("🐞 调试：导出当前界面节点", v -> { menuBox.setVisibility(View.GONE); refreshPanel(); dumpNodes(); }));
     holdHint = null;
     { holdHint = new TextView(this); holdHint.setTextSize(11); holdHint.setTextColor(Color.parseColor("#7b6cff")); holdHint.setPadding(dp(4), dp(4), dp(4), 0);
@@ -567,9 +659,7 @@ public class PetService extends Service {
     menuBox.setVisibility(View.VISIBLE); refreshPanel();
   }
   private void onTapChat() {
-    String m = st.mode(ch);
-    if (Store.M_API.equals(m) || Store.M_FREE.equals(m)) startChat();
-    else say("现在是「" + (Store.M_OPEN.equals(m) ? "不聊天" : "仅桌宠") + "」模式，在 设置 里把 " + ch.name + " 改成 API 或 免费模式 就能在这里聊天～", -1, 5500);
+    startChat();
   }
   private void addRow(View... vs) {
     LinearLayout r = new LinearLayout(this); r.setOrientation(LinearLayout.HORIZONTAL);
@@ -636,14 +726,14 @@ public class PetService extends Service {
     if (agentInput) goal = text;
     else for (String pre : new String[]{"/代理", "代理：", "代理:", "/agent"}) if (text.startsWith(pre)) { goal = text.substring(pre.length()).trim(); break; }
     if (goal != null) { if (goal.isEmpty()) { setAgentInput(true); return; } startAgent(goal); return; }
-    final Chars.Ch c = ch; String m = st.mode(c);
+    final Chars.Ch c = ch; String m = st.chatMode(c);
     List<Ai.Msg> hist = history.get(c.id); if (hist == null) { hist = st.loadHistory(c.id); history.put(c.id, hist); }
     hist.add(new Ai.Msg("user", text)); while (hist.size() > 10) hist.remove(0);
     final List<Ai.Msg> snapshot = new ArrayList<>(hist);
     say("「" + text + "」\n" + c.name + " 思考中…", -1, 0);
     if (Store.M_FREE.equals(m)) {
       DriveService d = DriveService.instance;
-      if (d == null) { say("无障碍服务没开启，免费模式用不了。", -1, 5000); return; }
+      if (d == null) { Problem pr = chatProblem(c); if (pr != null) sayProblem(pr); else say("无障碍服务没在运行，免费模式用不了。", -1, 5000); return; }
       String prompt = text;
       if (!personaSent.contains(c.id)) prompt = "（请扮演「" + c.name + "」——一个可爱的二次元看板娘，用简短口语化的简体中文回答，1~3 句，不要用 Markdown 和列表。）\n" + text;
       final String fp = prompt;
@@ -651,7 +741,7 @@ public class PetService extends Service {
       d.ask(st.appPkg(c), fp, st.freeform(), new DriveService.Cb() {
         @Override public void progress(String s) { say("「" + text + "」\n" + s, -1, 0); }
         @Override public void done(String reply) { personaSent.add(c.id); Ai.Reply r = Ai.parse(reply, c); r.face = -1; r.pose = -1; addAssistant(c, r.text); applyReply(c, r); }
-        @Override public void fail(String msg) { say("😣 " + msg, -1, 8000); }
+        @Override public void fail(String msg) { final String pk = st.appPkg(c), an = st.appName(c); sayAction("😣 " + msg, "打开 " + an + " 看看", () -> Launch.openOrWeb(PetService.this, pk, false)); }
       });
       return;
     }

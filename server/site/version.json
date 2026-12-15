@@ -1,6 +1,6 @@
 {
- "versionCode": 9,
- "versionName": "1.6.1",
- "apk": "https://blog.iorzn.com/downloads/kanbanmusume-pet.apk?v=10",
- "changelog": "• 修复：GPT 娘打不开 ChatGPT（菜单里「打开 App」，没装时改开网页版）\n• 单击随机换表情或动作；按住 3 秒语音聊天，她会回答并朗读\n• 锁屏显示：加了权限引导、「测试锁屏显示」按钮和通知后备方案"
+ "versionCode": 10,
+ "versionName": "1.6.2",
+ "apk": "https://blog.iorzn.com/downloads/kanbanmusume-pet.apk?v=11",
+ "changelog": "• 单击统一为「调戏」：随机换表情或动作，并说一句她的台词\n• 按住她来回晃：手机振动，松手后她会头晕（设置里可关）\n• 聊天缺权限或 App 时会给按钮引导；Muse 隧道掉线自动重启，网址变了会通知你复制新设置"
 }

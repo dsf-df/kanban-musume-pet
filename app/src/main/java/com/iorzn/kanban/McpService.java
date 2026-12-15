@@ -7,6 +7,7 @@ import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.ServiceInfo;
 import android.os.Build;
 import android.os.IBinder;
@@ -21,6 +22,7 @@ public class McpService extends Service {
   public static final String ACTION_STOP = "com.iorzn.kanban.MCP_STOP", ACTION_SYNC = "com.iorzn.kanban.MCP_SYNC";
   public static volatile boolean running = false; public static volatile String error = "";
   public static volatile McpService instance;
+  public static final int NOTIF_URL = 9; static final String CH_URL = "mcpurl";
   private McpHttp http; private McpCore core; private CfTunnel tunnel; private int port;
 
   public static void start(Context c) {
@@ -56,6 +58,7 @@ public class McpService extends Service {
         if (p != null) p.remoteSay("🌐 隧道 30 分钟没有使用，已自动断开。需要时再点「🌐 连接 Muse」。", "normal");
       }
     }
+    if (tunnel != null) tunnel.watchdog();
     idleH.postDelayed(this, 60_000L);
   } };
 
@@ -117,10 +120,11 @@ public class McpService extends Service {
   private void syncTunnel(Store st) {
     boolean want = st.mcpTunnel();
     if (want && tunnel == null) {
-      tunnel = new CfTunnel(this, port, (url, changed) -> {
+      tunnel = new CfTunnel(this, port, (url, changed0) -> {
         goForeground();
-        PetService p = PetService.instance;
-        if (p != null && changed) p.remoteSay("🌐 隧道重连了，网址变了！长按我 →「📋 复制 Muse 设置」，把新设置发给 Muse。", "sad");
+        SharedPreferences sp = st.sp(); String old = sp.getString("mcp_lasturl", ""); sp.edit().putString("mcp_lasturl", url).apply();
+        boolean changed = ChatCore.urlChanged(old, url); // also true when the tunnel was restarted with a new address
+        if (changed) { notifyUrlChanged(); PetService p = PetService.instance; if (p != null) p.remoteSay("🌐 隧道地址变了！Muse 里还是旧地址，所以会显示「连接错误」。点通知栏的「隧道地址变了」复制新的 Muse 设置，发给 Muse 并更新连接器地址。", "sad"); }
       });
       http.publicMode = true; tunnelSince = System.currentTimeMillis(); tunnel.start();
     } else if (!want && tunnel != null) {
@@ -128,6 +132,18 @@ public class McpService extends Service {
       new Thread(t::stop, "cf-stop").start();
     }
     goForeground();
+  }
+
+  private void notifyUrlChanged() {
+    NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE); if (nm == null) return;
+    if (Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(new NotificationChannel(CH_URL, "Muse 隧道地址变化", NotificationManager.IMPORTANCE_HIGH));
+    int fl = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0);
+    PendingIntent copy = PendingIntent.getBroadcast(this, 12, new Intent(this, MuseCopyReceiver.class).setAction(MuseCopyReceiver.ACTION), fl);
+    Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, CH_URL) : new Notification.Builder(this);
+    b.setSmallIcon(R.drawable.ic_stat).setContentTitle("隧道地址变了").setContentText("点一下复制新的 Muse 设置，发给 Muse 并更新连接器地址")
+      .setContentIntent(copy).setAutoCancel(true).addAction(new Notification.Action.Builder(null, "复制新设置", copy).build());
+    if (Build.VERSION.SDK_INT < 26) b.setPriority(Notification.PRIORITY_HIGH);
+    try { nm.notify(NOTIF_URL, b.build()); } catch (Exception ignored) {}
   }
 
   @Override public void onDestroy() {
