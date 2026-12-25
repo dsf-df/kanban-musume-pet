@@ -44,7 +44,7 @@ public class LockPetActivity extends Activity {
     bubble.setPadding(p, Ui.dp(this, 12), p, Ui.dp(this, 12)); col.addView(bubble);
     ImageView iv = new ImageView(this); iv.setAdjustViewBounds(true); iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
     String img = ch instanceof CustomPets.CustomCh && ((CustomPets.CustomCh) ch).hasExprArt() && l != null ? ch.face(l.face) : ch.body(ch.bodies > 1 ? r.nextInt(ch.bodies) : 0);
-    try (InputStream in = Library.open(this, img)) { iv.setImageBitmap(BitmapFactory.decodeStream(in)); } catch (Exception ignored) {}
+    boolean loadedAnim = false; if (Build.VERSION.SDK_INT >= 28 && !(ch instanceof CustomPets.CustomCh)) { try { android.graphics.drawable.Drawable d = android.graphics.ImageDecoder.decodeDrawable(android.graphics.ImageDecoder.createSource(getAssets(), img)); iv.setImageDrawable(d); if (d instanceof android.graphics.drawable.AnimatedImageDrawable) ((android.graphics.drawable.AnimatedImageDrawable) d).start(); loadedAnim = true; } catch (Exception ignored) {} } if (!loadedAnim) { try (InputStream in = Library.open(this, img)) { iv.setImageBitmap(BitmapFactory.decodeStream(in)); } catch (Exception ignored) {} }
     LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, Ui.dp(this, 360)); ip.topMargin = Ui.dp(this, 12);
     col.addView(iv, ip);
     TextView hint = new TextView(this); hint.setText("点空白处关闭 · 解锁后自动消失"); hint.setTextColor(0xCCFFFFFF); hint.setTextSize(13); hint.setPadding(0, Ui.dp(this, 10), 0, 0); col.addView(hint);

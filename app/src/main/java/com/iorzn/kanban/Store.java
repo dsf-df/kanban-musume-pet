@@ -24,7 +24,7 @@ public final class Store {
   public Store(Context c) { ctx = c.getApplicationContext(); sp = ctx.getSharedPreferences("kanban", Context.MODE_PRIVATE); applyRemotePolicy(); }
   public SharedPreferences sp() { return sp; }
 
-  public String charId() { return sp.getString("char", "gpt"); }
+  public String charId() { return sp.getString("char", "blue"); }
   public void setChar(String id) { sp.edit().putString("char", id).apply(); }
   public int sizeDp() { return sp.getInt("size", 150); }
   public void setSize(int dp) { sp.edit().putInt("size", dp).apply(); }

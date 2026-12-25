@@ -3,7 +3,7 @@ package com.iorzn.kanban;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Character data, taken from the blog widget dafeiyu-widget.js v7.7. */
+/** Built-in character data (v1.7.0 — 陆嘉静, 360° turnaround + 7 animated clips). */
 public final class Chars {
   public static final String P_OPENAI = "openai", P_GEMINI = "gemini", P_ANTHROPIC = "anthropic";
 
@@ -23,54 +23,29 @@ public final class Chars {
     }
     Ch l(int face, String mood, String... t) { for (String s : t) lines.add(new Line(face, mood, s)); return this; }
     Ch q(String... t) { for (String s : t) q.add(s.replace("{P}", "主人")); return this; }
-    public String body(int i) { return "c/" + id + "_b" + i + ".webp"; }
+    public String body(int i) { return "c/" + id + "_a" + i + ".webp"; }
     public String turn(int i) { return "c/" + id + "_t" + i + ".webp"; }
     public String face(int i) { return "c/" + id + "_f" + i + ".webp"; }
   }
 
   public static final List<Ch> ALL = new ArrayList<>();
   static {
-    String[] gptFaces = {"害羞","日常","开心","开心","惊讶","害羞","日常","生气","日常"};
-    ALL.add(new Ch("gpt", "GPT 娘", "白龙礼服版", 14, 6, 9, gptFaces, "com.openai.chatgpt", "ChatGPT",
+    String[] blueFaces = {"冷漠", "沉思", "微笑", "施法", "专注", "闭眼", "娇羞"};
+    ALL.add(new Ch("blue", "陆嘉静", "清冷仙姿 · 360°动态版", 7, 8, 7, blueFaces, "", "",
         P_OPENAI, "https://api.openai.com/v1", "gpt-4o-mini")
-      .l(2, "开心", "Hi～我是 GPT 娘，有什么想问的尽管说！").l(3, "开心", "今天也要好好写代码，写完我帮你 review～")
-      .l(0, "害羞", "白龙礼服好看吗？尾巴不许摸哦……").l(4, "惊讶", "哇！这个 bug 居然自己修好了？")
-      .l(7, "生气", "谁动了我的龙尾巴！").l(1, "日常", "灵感卡住了？我陪你头脑风暴！")
-      .q("{P}，快看我的白龙尾巴，漂亮吧！", "{P}～陪我头脑风暴一下嘛！", "别抢我的点心啦，{P}！", "写完代码就带你去玩～"));
-    ALL.add(new Ch("gemini", "Gemini 娘", "星空猫耳版", 1, 0, 1, new String[]{"日常"}, "com.google.android.apps.bard", "Gemini",
-        P_GEMINI, "https://generativelanguage.googleapis.com/v1beta", "gemini-2.5-flash")
-      .l(0, "开心", "喵～我是 Gemini，双子星守护你的博客！", "粉金异瞳可是限定款哦 ✨").l(0, "害羞", "喵呜……耳朵不要摸，会痒的……")
-      .l(0, "惊讶", "喵？！那边有星星掉下来了！").l(0, "生气", "哈！再追我就挠你，喵！").l(0, "日常", "要不要一起去看星星？我知道最亮的那颗在哪～")
-      .q("喵～{P}，要不要一起去看星星？", "{P}，你的眼睛里有银河哦。", "双子星要贴贴才有力量，喵！", "我才不是黏人，只是想蹭蹭你，喵～"));
-    ALL.add(new Ch("grok", "Grok 娘", "360° 黑金礼服版", 3, 4, 6, new String[]{"从容","浅笑","大笑","惊讶","嘟嘴","闭眼微笑"}, "ai.x.grok", "Grok",
-        P_OPENAI, "https://api.x.ai/v1", "grok-3-mini")
-      .l(0, "从容", "我是 Grok，宇宙的终极答案是 42——不过你的问题我也照样能答。", "想听点不那么官方的真话？问我就对了。")
-      .l(1, "浅笑", "黑金礼服可是定稿版，好看吧？", "今天的你，比热搜还值得关注～")
-      .l(2, "大笑", "哈哈哈！这个梗我给满分！", "冷笑话时间：为什么 AI 不怕冷？因为它有很多层～")
-      .l(3, "惊讶", "诶？！你居然把我转到背面了？", "等等——这篇文章是你写的？有点东西！")
-      .l(4, "嘟嘴", "敲我？胆子不小嘛，主人。", "哼，再戳就把你的问题全部用冷笑话回答。")
-      .l(5, "闭眼微笑", "嗯……就这样安静地陪你写博客也不错。", "实时消息、硬核推理，我全包了，你放心休息～")
-      .q("{P}，你今天的发型又被我记下来了。", "别闹……好吧，抱一下可以，就一下。", "{P}，要不要听冷笑话？我讲的可是满分。", "哼，再蹭我就把你的尾巴系成蝴蝶结。"));
-    ALL.add(new Ch("claude", "Claude 娘", "学院礼服版", 1, 0, 1, new String[]{"日常"}, "com.anthropic.claude", "Claude",
-        P_ANTHROPIC, "https://api.anthropic.com", "claude-sonnet-4-5")
-      .l(0, "开心", "你好，我是 Claude。今天想一起读点什么吗？📖", "认真写博客的人，最值得被温柔对待。")
-      .l(0, "害羞", "诶……突然靠这么近，书都拿不稳了。").l(0, "惊讶", "咦？这一页上居然写着你的名字！")
-      .l(0, "生气", "安静一点！图书馆里不许追逐打闹！").l(0, "日常", "慢慢来，把问题拆开，我们一步步想清楚。")
-      .q("{P}，来，我给你讲个小故事好不好？", "别着急，{P}，我们一步一步来。", "你们一个比一个吵，不过……我喜欢。", "{P}，借我靠一下，我读书读累了。"));
-    ALL.add(new Ch("feiyu", "大肥鱼", "360° 女仆版", 3, 6, 6, new String[]{"日常","微笑","害羞","惊讶","委屈","生气"}, "", "",
-        P_OPENAI, "https://api.openai.com/v1", "gpt-4o-mini")
-      .l(0, "日常", "主人好～我是大肥鱼，今天也要元气满满哦！", "长按我选「转一圈」，可以 360° 看我的女仆裙～")
-      .l(1, "微笑", "嘿嘿，被你夸了，尾巴都要摇起来啦～✨", "今天的博客也超好看，奖励你一个微笑！")
-      .l(2, "害羞", "诶、诶？不要一直盯着人家看啦……", "呜…脸好烫，都怪你突然戳我！")
-      .l(3, "惊讶", "哇！吓我一跳——你什么时候来的？", "诶？！刚才那篇文章是你写的吗？好厉害！")
-      .l(4, "委屈", "呜呜……你是不是好久没来看博客了……", "鲸鱼也会难过的，多来陪陪我嘛……")
-      .l(5, "生气", "哼！再戳我就用鲸鱼尾巴拍你！", "不许摸头！女仆也是有脾气的！💢")
-      .q("{P}～你的礼服好帅，借我转一圈嘛！", "{P}别板着脸啦，笑一个嘛～", "我的鲸鱼尾巴给你摸一下，就一下哦！", "{P}追我呀～追到就给你抱抱！"));
+      .l(0, "冷漠", "凡尘喧嚣，难得此处尚算清静。", "既已唤我，便直言何事吧。")
+      .l(1, "沉思", "世事如雾，唯有本心不可轻移。", "莫急，容我静思片刻。")
+      .l(2, "微笑", "此乃玄冰凝华……既合你眼缘，便多看片刻吧。", "难得见你这般用心，这抹微光便赠予你 ✨")
+      .l(3, "施法", "水镜映心，灵息自成。", "莫要靠太近，灵力外溢可会沾湿衣袖。")
+      .l(4, "专注", "我正在推演此间法理，莫要无故惊扰。", "……待我写完这一段，再理会你。")
+      .l(5, "闭眼", "清风拂面，正好小憩片刻。", "尘世纷扰，闭目便不闻其声。")
+      .l(6, "娇羞", "……放肆，这般盯着我看作甚。", "别、别靠这般近……真是失了体统。")
+      .q("{P}，今日修行可曾懈怠？", "凡尘多扰，{P}若累了便歇息片刻吧。", "青莲微绽，看来今日运道尚佳。", "……{P}，莫要再盯着本座看了。"));
   }
-  /** The five built-in characters (fixed list, safe to read from any thread). */
+  /** Built-in character list (fixed list, safe to read from any thread). */
   public static final List<Ch> BUILTIN = java.util.Collections.unmodifiableList(new ArrayList<>(ALL));
 
-  /** Re-reads user-made characters from app storage and appends them after the built-in ones. */
+  /** Re-reads user-made characters from app storage and appends them after the built-in one. */
   public static synchronized void reloadCustom(android.content.Context c) {
     CustomPets.applySynced(c);
     java.util.Iterator<Ch> it = ALL.iterator(); while (it.hasNext()) if (it.next() instanceof CustomPets.CustomCh) it.remove();
@@ -82,10 +57,10 @@ public final class Chars {
 
   public static String persona(Ch c) {
     StringBuilder sb = new StringBuilder();
-    sb.append("你是「").append(c.name).append("」（").append(c.tag).append("），一个住在主人手机桌面上的二次元看板娘桌宠，来自博客 blog.iorzn.com。");
-    sb.append("说话风格参考这些台词：");
+    sb.append("你是「").append(c.name).append("」（").append(c.tag).append("），一位清冷出尘、高贵淡漠的深青蓝发女仙，身着青碧色仙裙，住在主人手机桌面上的看板娘桌宠，来自博客 blog.iorzn.com。");
+    sb.append("说话风格清冷雅致、惜字如金，被调戏时偶尔微微娇羞，参考台词：");
     for (Line l : c.lines) sb.append("「").append(l.text).append("」");
-    sb.append("。用简短、口语化、可爱的简体中文回答（一般 1~3 句，除非主人要详细内容），不要用 Markdown。");
+    sb.append("。用简短、清冷雅致的简体中文回答（一般 1~3 句，除非主人要详细内容），不要用 Markdown。");
     return sb.toString();
   }
   public static String jsonRule(Ch c) {

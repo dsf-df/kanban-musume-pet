@@ -117,7 +117,7 @@ public class PetService extends Service {
   }
 
   @Override public void onDestroy() {
-    running = false; h.removeCallbacksAndMessages(null); try { unregisterReceiver(screenRx); } catch (Exception ignored) {}
+    running = false; stopBodyAnim(); h.removeCallbacksAndMessages(null); try { unregisterReceiver(screenRx); } catch (Exception ignored) {}
     if (agent != null) agent.cancel(); agent = null; DriveService.overlayHook = null; instance = null;
     ConfirmCb pc = pendingRemote; pendingRemote = null; if (pc != null) pc.done(false);
     try { if (petRoot != null) wm.removeView(petRoot); } catch (Exception ignored) {}
@@ -214,7 +214,29 @@ public class PetService extends Service {
     FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) pet.getLayoutParams(); lp.height = dp(st.sizeDp()); pet.setLayoutParams(lp);
     h.postDelayed(() -> snap(false), 150);
   }
-  private void setBody(int i) { if (ch.bodies == 0) return; body = ((i % ch.bodies) + ch.bodies) % ch.bodies; h.removeCallbacks(bodyBack); pet.setScaleX(1f); pet.setImageBitmap(bmp(ch.body(body))); }
+  private Object bodyAnimDrawable;
+  private void stopBodyAnim() {
+    if (bodyAnimDrawable != null && Build.VERSION.SDK_INT >= 28) {
+      try { ((android.graphics.drawable.AnimatedImageDrawable) bodyAnimDrawable).stop(); } catch (Exception ignored) {}
+    }
+    bodyAnimDrawable = null;
+  }
+  private void showBodyAsset(String path) {
+    stopBodyAnim();
+    if (Build.VERSION.SDK_INT >= 28 && !(ch instanceof CustomPets.CustomCh) && path != null && path.endsWith(".webp")) {
+      try {
+        android.graphics.drawable.Drawable d = android.graphics.ImageDecoder.decodeDrawable(android.graphics.ImageDecoder.createSource(getAssets(), path));
+        pet.setImageDrawable(d);
+        if (d instanceof android.graphics.drawable.AnimatedImageDrawable) {
+          ((android.graphics.drawable.AnimatedImageDrawable) d).start();
+          bodyAnimDrawable = d;
+        }
+        return;
+      } catch (Exception ignored) {}
+    }
+    pet.setImageBitmap(bmp(path));
+  }
+  private void setBody(int i) { if (ch.bodies == 0) return; body = ((i % ch.bodies) + ch.bodies) % ch.bodies; h.removeCallbacks(bodyBack); pet.setScaleX(1f); showBodyAsset(ch.body(body)); }
   private void setFace(int i) { face = ((i % ch.faces) + ch.faces) % ch.faces; avatar.setImageBitmap(bmp(ch.face(face))); }
 
   private void schedulePose() { h.removeCallbacks(poseTick); if (st.autoPose() && ch.bodies > 1) h.postDelayed(poseTick, 9000); }
@@ -224,7 +246,7 @@ public class PetService extends Service {
 
   // ---------------- v1.6: facing, expressions on body, actions, idle rotation, character rotation, lock screen ----------------
   private long reactUntil = 0; private boolean acting = false; private Object animDrawable;
-  private final Runnable bodyBack = () -> { if (!acting && !turning) { pet.setScaleX(1f); pet.setImageBitmap(bmp(ch.body(body))); } };
+  private final Runnable bodyBack = () -> { if (!acting && !turning) { pet.setScaleX(1f); showBodyAsset(ch.body(body)); } };
   private final Runnable faceFront = () -> { if (!dragging && !acting && ch instanceof CustomPets.CustomCh) setBody(0); };
   private final Runnable idleTick = this::idleTickNow, rotTick = this::rotTickNow;
   private BroadcastReceiver screenRx;
@@ -270,7 +292,7 @@ public class PetService extends Service {
     final CustomPets.CustomCh cc = (CustomPets.CustomCh) ch; int idx = k - MOTIONS.length;
     if (idx < 0 || idx >= cc.pack.actions.size()) return;
     final PackCore.Action a = cc.pack.actions.get(idx); acting = true; final int g = ++actGen; pet.setScaleX(1f); h.removeCallbacks(bodyBack);
-    if (!a.anim.isEmpty() && Build.VERSION.SDK_INT >= 28) {
+    if (!a.anim.isEmpty() && Build.VERSION.SDK_INT >= 28) { stopBodyAnim();
       try {
         java.io.File f = CustomPets.file(this, cc.path(a.anim));
         android.graphics.drawable.Drawable d = android.graphics.ImageDecoder.decodeDrawable(android.graphics.ImageDecoder.createSource(f));
@@ -652,7 +674,7 @@ public class PetService extends Service {
 
   private void showMenu() {
     menuBox.removeAllViews(); closeChatSilently();
-    addRow(btn("💬 聊天", v -> { menuBox.setVisibility(View.GONE); onTapChat(); }), btn("👗 换角色", v -> charMenu()));
+    addRow(btn("💬 聊天", v -> { menuBox.setVisibility(View.GONE); onTapChat(); }), Chars.ALL.size() > 1 ? btn("👗 换角色", v -> charMenu()) : btn("✨ 换动作", v -> { menuBox.setVisibility(View.GONE); refreshPanel(); randomReact(); }));
     addRow(btn(agent != null ? "⏹ 停止代理模式" : "🤖 代理模式（帮你操作）", v -> { menuBox.setVisibility(View.GONE); refreshPanel(); if (agent != null) stopAgent(); else if (!RemoteGate.on(this)) say(REMOTE_OFF_HINT, faceFor("sad"), 6000); else startAgentInput(); }));
     if (!RemoteGate.on(this)) { /* 远程助手总开关关闭：不显示连接 Muse 入口 */ }
     else if (McpService.tunnelWanted()) addRow(btn("📋 复制 Muse 设置", v -> { menuBox.setVisibility(View.GONE); refreshPanel(); copyMuseSetup(); }), btn("⛔ 断开隧道", v -> { menuBox.setVisibility(View.GONE); refreshPanel(); McpService.disconnectTunnel(this); say("🌐 已断开 Muse 隧道，公网再也连不到这台手机了。", faceFor("sad"), 4000); }));
