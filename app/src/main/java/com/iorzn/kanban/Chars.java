@@ -3,7 +3,7 @@ package com.iorzn.kanban;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Built-in character data (v1.7.0 — 陆嘉静, 360° turnaround + 7 animated clips). */
+/** Built-in character data (v1.7.1 — 看板娘, 360° turnaround + 7 animated clips). */
 public final class Chars {
   public static final String P_OPENAI = "openai", P_GEMINI = "gemini", P_ANTHROPIC = "anthropic";
 
@@ -31,7 +31,7 @@ public final class Chars {
   public static final List<Ch> ALL = new ArrayList<>();
   static {
     String[] blueFaces = {"冷漠", "沉思", "微笑", "施法", "专注", "闭眼", "娇羞"};
-    ALL.add(new Ch("blue", "陆嘉静", "清冷仙姿 · 360°动态版", 7, 8, 7, blueFaces, "", "",
+    ALL.add(new Ch("blue", "看板娘", "清冷仙姿 · 360°动态版", 7, 8, 7, blueFaces, "", "",
         P_OPENAI, "https://api.openai.com/v1", "gpt-4o-mini")
       .l(0, "冷漠", "凡尘喧嚣，难得此处尚算清静。", "既已唤我，便直言何事吧。")
       .l(1, "沉思", "世事如雾，唯有本心不可轻移。", "莫急，容我静思片刻。")

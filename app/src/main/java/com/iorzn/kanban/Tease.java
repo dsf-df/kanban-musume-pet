@@ -5,7 +5,7 @@ import java.util.List;
 import java.util.Random;
 
 /**
- * Tap-to-tease lines and dizzy lines for 陆嘉静 (built-in) + generic fallback for custom pets.
+ * Tap-to-tease lines and dizzy lines for the built-in 看板娘 + generic fallback for custom pets.
  * Pure Java — no Android imports.
  */
 public final class Tease {
