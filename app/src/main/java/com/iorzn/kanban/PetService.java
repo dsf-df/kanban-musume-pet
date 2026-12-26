@@ -639,7 +639,7 @@ public class PetService extends Service {
       bounceHead();
     } else if (zone == 2) {
       text = rapid ? Tease.pick(ch.id, true, lastLine, rnd).text : pickLine(LEG_LOW, LEG_HIGH);
-      pose = pickUnlocked(new int[]{0, 6, 8}, 0); // sitting / wink
+      pose = pickUnlocked(new int[]{0, 6, 8, 5, 1, 3}, Bond.idlePose());
       hopLegs();
     } else {
       text = rapid ? Tease.pick(ch.id, true, lastLine, rnd).text : pickLine(BODY_LOW, BODY_HIGH);
@@ -649,9 +649,7 @@ public class PetService extends Service {
     setBody(pose);
     if (after > before) {
       text = "好感度提升！Lv." + after + " " + Bond.levelName(after) + " ✨\n" + text;
-      if (after == 2) text += "\n解锁姿势：相依";
-      if (after == 3) text += "\n解锁姿势：依偎";
-      if (after == 4) text += "\n解锁姿势：眨眼";
+      if (pts >= 100 && before < 5) text += "\n已解锁隐藏换装与姿势";
     }
     say(text, -1, after > before ? 6500 : 4200);
     floatHeart(gain);
@@ -902,6 +900,12 @@ public class PetService extends Service {
     stopAction(); lastReact = -1; ch = c; st.setChar(c.id); body = (c instanceof CustomPets.CustomCh) ? 0 : Bond.idlePose(); setBody(body); setFace(0); schedulePose(); scheduleIdle();
     h.postDelayed(() -> greet(), 200);
   }
+  private String turnPath(int i) {
+    if (ch instanceof CustomPets.CustomCh || !"blue".equals(ch.id)) return ch.turn(i);
+    if (Bond.hiddenUnlocked(this)) return "c/blue_t" + i + ".webp";
+    return "c/blue_tm" + i + ".webp";
+  }
+
   private void spin() {
     stopAction(); reactUntil = System.currentTimeMillis() + 4000;
     if (ch.turns == 0) { // no turnaround art: just mirror flip
@@ -909,7 +913,7 @@ public class PetService extends Service {
     }
     turning = true; final int n = ch.turns * 2 + 1;
     for (int k = 0; k < n; k++) { final int fr = k % ch.turns; final boolean last = k == n - 1;
-      h.postDelayed(() -> { if (last) { turning = false; setBody(body); } else pet.setImageBitmap(bmp(ch.turn(fr))); }, k * 170L); }
+      h.postDelayed(() -> { if (last) { turning = false; setBody(body); } else pet.setImageBitmap(bmp(turnPath(fr))); }, k * 170L); }
   }
   private void dumpNodes() {
     DriveService d = DriveService.instance;

@@ -36,18 +36,8 @@ public class MainActivity extends Activity {
     affectionText = Ui.p(this, ""); l.addView(affectionText);
     affectionBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
     affectionBar.setMax(100); l.addView(affectionBar, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 18)));
-    Switch unlock = new Switch(this); unlock.setText("提前解锁全部姿势"); unlock.setTextSize(14);
-    unlock.setChecked(Bond.unlockAll(this));
-    unlock.setOnCheckedChangeListener((b0, on) -> {
-      Bond.setUnlockAll(this, on);
-      if (PetService.running) {
-        Intent i = new Intent(this, PetService.class).setAction(PetService.ACTION_REFRESH);
-        if (Build.VERSION.SDK_INT >= 26) startForegroundService(i); else startService(i);
-      }
-    });
-    l.addView(unlock);
-    l.addView(Ui.p(this, "Lv.1 初见 0–9 · Lv.2 熟络 10–24 解锁「相依」 · Lv.3 亲近 25–49 解锁「依偎」 · Lv.4 心仪 50–89 解锁「眨眼」 · Lv.5 羁绊 90+。高等级会说更亲近的台词。"));
-    l.addView(Ui.p(this, "博客 blog.iorzn.com 的全新看板娘（清冷女仙）搬到手机桌面上啦，自带 9 套透明背景姿势，其中正面、侧颜、眨眼三套是会眨眼呼吸的动态循环。点头部、身体、腿部会有不同反应，互动会积累好感度。\n\n• 拖动她到任意位置，松手会自动贴边；按住来回晃几下，手机会振动，她会晕（设置里可关）\n• 单击分区：点头（上约 30%）摸头，害羞并 +2 ♥；点身体（中间）俏皮互动并 +1 ♥；点腿（下约 35%）傲娇并 +1 ♥。拖动和长按菜单不受影响\n• 双击：换表情和姿势\n• 按住 3 秒不松手：语音聊天（对她说话，她会回答并朗读）\n• 长按：菜单（聊天、代理模式、换角色、大小、动作、设置、隐藏）\n• 长按菜单里的「📱 打开 App」：打开她对应的官方 App（没装就打开网页版）\n\n🤖 新：代理模式（操控手机）——说一句「打开设置把亮度调低」，她会自己读屏幕、点按、输入、滑动帮你完成，大脑默认用 Meta 的 Muse 模型（需要你自己的 API Key）。代理模式需要开启无障碍服务（下面第 ④ 步）。付款、发消息、删除等操作会先问你。\n\n🔌 新：MCP 服务——在 设置 里打开后，Muse Code 等 AI 可以通过本机端口操控手机（同样需要无障碍服务）。\n\n🆕 v1.3：免费模式可以选 Muse App（Meta）聊天；代理模式大脑也可以选「Muse App（免费，模拟操作）」，不用 Key（比较慢，实验功能）。\n\n🆕 v1.6：🎨 自定义角色（用自己的 360° 分镜、表情、动作图片做看板娘，可导入导出角色包）、🔒 锁屏显示、🔀 随机轮换角色 / 表情 / 动作。入口在 设置 里。"));
+    l.addView(Ui.p(this, "Lv.1 初见 0–19 · Lv.2 熟络 20–44 · Lv.3 亲近 45–69 · Lv.4 心仪 70–99 · Lv.5 羁绊 100+。好感度满 100 才解锁隐藏换装与姿势。"));
+    l.addView(Ui.p(this, "博客 blog.iorzn.com 的全新看板娘（清冷女仙）搬到手机桌面上啦，自带 9 套透明背景姿势，好感度未满 100 时只显示正面、侧颜和跃起，以及正面、侧颜的动态循环。点头部、身体、腿部会有不同反应，互动会积累好感度。\n\n• 拖动她到任意位置，松手会自动贴边；按住来回晃几下，手机会振动，她会晕（设置里可关）\n• 单击分区：点头（上约 30%）摸头，害羞并 +2 ♥；点身体（中间）俏皮互动并 +1 ♥；点腿（下约 35%）傲娇并 +1 ♥。拖动和长按菜单不受影响\n• 双击：换表情和姿势\n• 按住 3 秒不松手：语音聊天（对她说话，她会回答并朗读）\n• 长按：菜单（聊天、代理模式、换角色、大小、动作、设置、隐藏）\n• 长按菜单里的「📱 打开 App」：打开她对应的官方 App（没装就打开网页版）\n\n🤖 新：代理模式（操控手机）——说一句「打开设置把亮度调低」，她会自己读屏幕、点按、输入、滑动帮你完成，大脑默认用 Meta 的 Muse 模型（需要你自己的 API Key）。代理模式需要开启无障碍服务（下面第 ④ 步）。付款、发消息、删除等操作会先问你。\n\n🔌 新：MCP 服务——在 设置 里打开后，Muse Code 等 AI 可以通过本机端口操控手机（同样需要无障碍服务）。\n\n🆕 v1.3：免费模式可以选 Muse App（Meta）聊天；代理模式大脑也可以选「Muse App（免费，模拟操作）」，不用 Key（比较慢，实验功能）。\n\n🆕 v1.6：🎨 自定义角色（用自己的 360° 分镜、表情、动作图片做看板娘，可导入导出角色包）、🔒 锁屏显示、🔀 随机轮换角色 / 表情 / 动作。入口在 设置 里。"));
     l.addView(Ui.h2(this, "第一步：授权"));
     bOverlay = Ui.btn(this, "", v -> startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName()))), false); l.addView(bOverlay);
     bNotif = Ui.btn(this, "", v -> { if (Build.VERSION.SDK_INT >= 33) requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 2); }, false); l.addView(bNotif);

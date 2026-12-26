@@ -66,7 +66,9 @@ public final class LockScreen {
     String id = RotationCore.next(ids, RotationCore.parseIds(sp.getString("rot_pool", "")), sp.getString("lock_wall_last", ""), r);
     Chars.Ch ch = chars.get(Math.max(0, ids.indexOf(id)));
     List<String> imgs = new ArrayList<>();
-    for (int i = 0; i < ch.bodies; i++) imgs.add(ch.body(i));
+    if (!(ch instanceof CustomPets.CustomCh) && "blue".equals(ch.id)) {
+      for (int i : Bond.visiblePoses(c)) imgs.add(ch.body(i));
+    } else for (int i = 0; i < ch.bodies; i++) imgs.add(ch.body(i));
     if (ch instanceof CustomPets.CustomCh && ((CustomPets.CustomCh) ch).hasExprArt()) for (int i = 0; i < ch.faces; i++) imgs.add(ch.face(i));
     Bitmap art = null;
     for (int t = 0; t < 4 && art == null && !imgs.isEmpty(); t++) {

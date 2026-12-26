@@ -43,7 +43,13 @@ public class LockPetActivity extends Activity {
     GradientDrawable g = new GradientDrawable(); g.setColor(Color.WHITE); g.setCornerRadius(Ui.dp(this, 16)); bubble.setBackground(g);
     bubble.setPadding(p, Ui.dp(this, 12), p, Ui.dp(this, 12)); col.addView(bubble);
     ImageView iv = new ImageView(this); iv.setAdjustViewBounds(true); iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-    String img = ch instanceof CustomPets.CustomCh && ((CustomPets.CustomCh) ch).hasExprArt() && l != null ? ch.face(l.face) : ch.body(ch.bodies > 1 ? r.nextInt(ch.bodies) : 0);
+    String img;
+    if (ch instanceof CustomPets.CustomCh && ((CustomPets.CustomCh) ch).hasExprArt() && l != null) img = ch.face(l.face);
+    else if (!(ch instanceof CustomPets.CustomCh) && "blue".equals(ch.id)) {
+      int[] vis = Bond.visiblePoses(this);
+      int pose = vis[r.nextInt(vis.length)];
+      img = pose == 3 ? "c/blue_anim_front.webp" : pose == 1 ? "c/blue_anim_side.webp" : ch.body(pose);
+    } else img = ch.body(ch.bodies > 1 ? r.nextInt(ch.bodies) : 0);
     boolean loadedAnim = false; if (Build.VERSION.SDK_INT >= 28 && !(ch instanceof CustomPets.CustomCh)) { try { android.graphics.drawable.Drawable d = android.graphics.ImageDecoder.decodeDrawable(android.graphics.ImageDecoder.createSource(getAssets(), img)); iv.setImageDrawable(d); if (d instanceof android.graphics.drawable.AnimatedImageDrawable) ((android.graphics.drawable.AnimatedImageDrawable) d).start(); loadedAnim = true; } catch (Exception ignored) {} } if (!loadedAnim) { try (InputStream in = Library.open(this, img)) { iv.setImageBitmap(BitmapFactory.decodeStream(in)); } catch (Exception ignored) {} }
     LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, Ui.dp(this, 360)); ip.topMargin = Ui.dp(this, 12);
     col.addView(iv, ip);
