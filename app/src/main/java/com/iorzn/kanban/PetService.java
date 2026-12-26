@@ -112,7 +112,7 @@ public class PetService extends Service {
 
   @Override public int onStartCommand(Intent i, int f, int id) {
     if (i != null && ACTION_STOP.equals(i.getAction())) { stopSelf(); return START_NOT_STICKY; }
-    if (i != null && ACTION_REFRESH.equals(i.getAction())) { goForeground(); cache.evictAll(); history.clear(); Chars.reloadCustom(this); Library.apply(this); ch = Chars.get(st.charId()); stopAction(); setBody(0); setFace(0); applySize(); schedulePose(); scheduleIdle(); scheduleRot(); }
+    if (i != null && ACTION_REFRESH.equals(i.getAction())) { goForeground(); cache.evictAll(); history.clear(); Chars.reloadCustom(this); Library.apply(this); ch = Chars.get(st.charId()); stopAction(); body = (ch instanceof CustomPets.CustomCh) ? 0 : Bond.idlePose(); setBody(body); setFace(0); applySize(); schedulePose(); scheduleIdle(); scheduleRot(); }
     return START_STICKY;
   }
 
@@ -122,6 +122,7 @@ public class PetService extends Service {
     ConfirmCb pc = pendingRemote; pendingRemote = null; if (pc != null) pc.done(false);
     try { if (petRoot != null) wm.removeView(petRoot); } catch (Exception ignored) {}
     try { if (panelAdded) wm.removeView(panel); } catch (Exception ignored) {}
+    try { if (heartAdded) wm.removeView(heartView); } catch (Exception ignored) {}
     if (sr != null) sr.destroy(); if (tts != null) tts.shutdown(); if (recording) stopRecording(false);
     io.shutdownNow(); super.onDestroy();
   }
@@ -156,7 +157,8 @@ public class PetService extends Service {
     pet = new ImageView(this); pet.setAdjustViewBounds(true); pet.setScaleType(ImageView.ScaleType.FIT_CENTER);
     petRoot.addView(pet, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, dp(st.sizeDp())));
     ring = new HoldRing(this); petRoot.addView(ring, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
-    pet.setImageBitmap(bmp(ch.body(0)));
+    body = (ch instanceof CustomPets.CustomCh) ? 0 : Bond.idlePose();
+    showBodyAsset(displayPath(body));
     startBreath();
     petLp = new WindowManager.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, overlayType(),
         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS, PixelFormat.TRANSLUCENT);
@@ -170,7 +172,7 @@ public class PetService extends Service {
     final int slop = ViewConfiguration.get(this).getScaledTouchSlop();
     final GestureDetector gd = new GestureDetector(this, new GestureDetector.SimpleOnGestureListener() {
       @Override public boolean onDown(MotionEvent e) { return true; }
-      @Override public boolean onSingleTapConfirmed(MotionEvent e) { onTap(); return true; }
+      @Override public boolean onSingleTapConfirmed(MotionEvent e) { onTap(tapZone); return true; }
       @Override public boolean onDoubleTap(MotionEvent e) { nextExpression(); return true; }
       @Override public void onLongPress(MotionEvent e) { if (!dragging) showMenu(); }
     });
@@ -178,7 +180,7 @@ public class PetService extends Service {
       float dx, dy; int sx, sy;
       @Override public boolean onTouch(View v, MotionEvent e) {
         switch (e.getActionMasked()) {
-          case MotionEvent.ACTION_DOWN: dragging = false; holdStart(); dx = e.getRawX(); dy = e.getRawY(); sx = petLp.x; sy = petLp.y; lastMoveX = dx; lastMoveY = dy; break;
+          case MotionEvent.ACTION_DOWN: dragging = false; holdStart(); dx = e.getRawX(); dy = e.getRawY(); sx = petLp.x; sy = petLp.y; lastMoveX = dx; lastMoveY = dy; tapZone = zoneOf(e); break;
           case MotionEvent.ACTION_MOVE:
             if (!dragging && (Math.abs(e.getRawX() - dx) > slop * 1.5f || Math.abs(e.getRawY() - dy) > slop * 1.5f)) {
               dragging = true; holdCancel(); if (shake != null) shake.reset(); shaking = false; MotionEvent c = MotionEvent.obtain(e); c.setAction(MotionEvent.ACTION_CANCEL); gd.onTouchEvent(c); c.recycle();
@@ -256,19 +258,43 @@ public class PetService extends Service {
         return;
       } catch (Exception ignored) {}
     }
-    pet.setImageBitmap(bmp(path));
+    Bitmap b = bmp(path);
+    if (b == null && path != null && path.contains("blue_anim_")) b = bmp(ch.body(body));
+    if (b != null) pet.setImageBitmap(b);
   }
-  private void setBody(int i) { if (ch.bodies == 0) return; body = ((i % ch.bodies) + ch.bodies) % ch.bodies; h.removeCallbacks(bodyBack); pet.setScaleX(1f); showBodyAsset(ch.body(body)); }
+  private void setBody(int i) { if (ch.bodies == 0) return; body = ((i % ch.bodies) + ch.bodies) % ch.bodies; if (!(ch instanceof CustomPets.CustomCh) && !Bond.poseUnlocked(this, body)) body = Bond.idlePose(); h.removeCallbacks(bodyBack); pet.setScaleX(1f); showBodyAsset(displayPath(body)); }
+  private String displayPath(int i) {
+    if (!(ch instanceof CustomPets.CustomCh) && "blue".equals(ch.id)) {
+      if (i == 3) return "c/blue_anim_front.webp";
+      if (i == 1) return "c/blue_anim_side.webp";
+      if (i == 8) return "c/blue_anim_wink.webp";
+    }
+    return ch.body(i);
+  }
+  private int nextUnlockedBody(int from) {
+    if (ch.bodies <= 1) return from;
+    for (int k = 1; k <= ch.bodies; k++) {
+      int n = (from + k) % ch.bodies;
+      if (ch instanceof CustomPets.CustomCh || Bond.poseUnlocked(this, n)) return n;
+    }
+    return Bond.idlePose();
+  }
+  private int pickUnlocked(int[] cand, int fallback) {
+    java.util.ArrayList<Integer> ok = new java.util.ArrayList<>();
+    for (int c : cand) if (c >= 0 && c < ch.bodies && (ch instanceof CustomPets.CustomCh || Bond.poseUnlocked(this, c))) ok.add(c);
+    if (ok.isEmpty()) return fallback;
+    return ok.get(rnd.nextInt(ok.size()));
+  }
   private void setFace(int i) { face = ((i % ch.faces) + ch.faces) % ch.faces; avatar.setImageBitmap(bmp(ch.face(face))); }
 
   private void schedulePose() { h.removeCallbacks(poseTick); if (st.autoPose() && ch.bodies > 1) h.postDelayed(poseTick, 9000); }
-  private void poseTick() { if (!turning && !dragging && !acting && !(ch instanceof CustomPets.CustomCh)) setBody(body + 1); schedulePose(); }
+  private void poseTick() { if (!turning && !dragging && !acting && !(ch instanceof CustomPets.CustomCh)) setBody(nextUnlockedBody(body)); schedulePose(); }
   private void faceTick() { if (bubbleBox.getVisibility() == View.VISIBLE && ch.faces > 1) { setFace(face + 1); h.postDelayed(faceTick, 6000); } }
 
 
   // ---------------- v1.6: facing, expressions on body, actions, idle rotation, character rotation, lock screen ----------------
   private long reactUntil = 0; private boolean acting = false; private Object animDrawable;
-  private final Runnable bodyBack = () -> { if (!acting && !turning) { pet.setScaleX(1f); showBodyAsset(ch.body(body)); } };
+  private final Runnable bodyBack = () -> { if (!acting && !turning) { pet.setScaleX(1f); showBodyAsset(displayPath(body)); } };
   private final Runnable faceFront = () -> { if (!dragging && !acting && ch instanceof CustomPets.CustomCh) setBody(0); };
   private final Runnable idleTick = this::idleTickNow, rotTick = this::rotTickNow;
   private BroadcastReceiver screenRx;
@@ -350,7 +376,7 @@ public class PetService extends Service {
       int kind = RotationCore.idlePick(faces, actionNames().size(), rnd);
       if (kind == RotationCore.IDLE_FACE) {
         if (custom) { int f = RotationCore.nextIndex(face, ch.faces, rnd); setFace(f); exprOnBody(f, 6000); }
-        else { if (ch.faces > 1) setFace(RotationCore.nextIndex(face, ch.faces, rnd)); if (ch.bodies > 1) setBody(RotationCore.nextIndex(body, ch.bodies, rnd)); }
+        else { if (ch.faces > 1) setFace(RotationCore.nextIndex(face, ch.faces, rnd)); if (ch.bodies > 1) setBody(nextUnlockedBody(body)); }
       } else if (kind == RotationCore.IDLE_ACTION) playAction(rnd.nextInt(actionNames().size()));
     }
     scheduleIdle();
@@ -487,12 +513,23 @@ public class PetService extends Service {
   // ---------------- gestures ----------------
   private boolean aiMode() { String m = st.chatMode(ch); return Store.M_API.equals(m) || Store.M_FREE.equals(m); }
 
-  private void onTap() {
+  private int tapZone = 1;
+  private int zoneOf(MotionEvent e) {
+    int hh = petRoot != null && petRoot.getHeight() > 0 ? petRoot.getHeight() : dp(st.sizeDp());
+    float y = e.getY();
+    float r = hh <= 0 ? 0.5f : y / hh;
+    if (r < 0.30f) return 0;
+    if (r < 0.65f) return 1;
+    return 2;
+  }
+
+  private void onTap() { onTap(1); }
+  private void onTap(int zone) {
     reactUntil = System.currentTimeMillis() + 8000;
     if (listening || recording) { toggleMic(); say("好，不听了～", -1, 1800); return; }
     menuBox.setVisibility(View.GONE);
     if (agent != null) { bubbleBox.setVisibility(View.VISIBLE); agentRow.setVisibility(View.VISIBLE); refreshPanel(); if (!agentAsking) Toast.makeText(this, "代理模式进行中，点「⏹ 停止代理」可以随时停下", Toast.LENGTH_SHORT).show(); else openChat(false); return; }
-    randomReact();
+    if (ch instanceof CustomPets.CustomCh) randomReact(); else zoneReact(zone);
   }
 
   // ---------------- 聊天前检查：缺什么就说清楚，并给一个能点的按钮 ----------------
@@ -544,6 +581,131 @@ public class PetService extends Service {
     openChat(st.micOnTap());
   }
 
+
+  // ---------------- 分区触摸 + 好感度 ----------------
+  private TextView heartView; private boolean heartAdded = false; private WindowManager.LayoutParams heartLp;
+  private final String[] HEAD_LOW = {
+    "……别、别摸头。本座的发冠不是给你碰的。",
+    "放肆……不过，手法倒还算轻。",
+    "哼，凡人的手，竟也敢落到本座头上。"
+  };
+  private final String[] HEAD_HIGH = {
+    "……再摸一会儿也无妨。只许你。",
+    "嗯。这样轻轻的，倒也不讨厌。",
+    "你的手很暖。本座记下了。"
+  };
+  private final String[] BODY_LOW = {
+    "有事便说，不必动手动脚。",
+    "戳本座作甚？",
+    "衣袖都让你碰乱了。"
+  };
+  private final String[] BODY_HIGH = {
+    "又来闹我？……那就陪你玩一会儿。",
+    "靠近些也没关系。",
+    "你一碰，本座便知道是你。"
+  };
+  private final String[] LEG_LOW = {
+    "看哪里呢。再往下，休怪本座不客气。",
+    "哼，登徒子。",
+    "腿也是你能随便点的？"
+  };
+  private final String[] LEG_HIGH = {
+    "……就知道你会点这里。坏。",
+    "哼，这次便饶你。下不为例。",
+    "别得意。本座只是懒得躲。"
+  };
+
+  private String pickLine(String[] low, String[] high) {
+    String[] pool = Bond.level(this) >= 3 ? high : low;
+    String t = pool[rnd.nextInt(pool.length)];
+    if (t.equals(lastLine) && pool.length > 1) t = pool[(java.util.Arrays.asList(pool).indexOf(t) + 1) % pool.length];
+    lastLine = t;
+    return t;
+  }
+
+  private void zoneReact(int zone) {
+    long now = System.currentTimeMillis(); tapTimes.add(now); while (tapTimes.size() > 12) tapTimes.remove(0);
+    boolean rapid = Tease.rapid(tapTimes, now, 5000, 4);
+    reactUntil = now + 9000; stopAction();
+    int before = Bond.level(this);
+    int gain = zone == 0 ? 2 : 1;
+    int pts = Bond.add(this, gain);
+    int after = Bond.levelOf(pts);
+    String text;
+    int pose;
+    if (zone == 0) {
+      text = rapid ? Tease.pick(ch.id, true, lastLine, rnd).text : pickLine(HEAD_LOW, HEAD_HIGH);
+      pose = pickUnlocked(new int[]{1, 3}, Bond.idlePose()); // side blink / front
+      bounceHead();
+    } else if (zone == 2) {
+      text = rapid ? Tease.pick(ch.id, true, lastLine, rnd).text : pickLine(LEG_LOW, LEG_HIGH);
+      pose = pickUnlocked(new int[]{0, 6, 8}, 0); // sitting / wink
+      hopLegs();
+    } else {
+      text = rapid ? Tease.pick(ch.id, true, lastLine, rnd).text : pickLine(BODY_LOW, BODY_HIGH);
+      pose = pickUnlocked(new int[]{2, 3, 5, 4}, Bond.idlePose());
+      squashBody();
+    }
+    setBody(pose);
+    if (after > before) {
+      text = "好感度提升！Lv." + after + " " + Bond.levelName(after) + " ✨\n" + text;
+      if (after == 2) text += "\n解锁姿势：相依";
+      if (after == 3) text += "\n解锁姿势：依偎";
+      if (after == 4) text += "\n解锁姿势：眨眼";
+    }
+    say(text, -1, after > before ? 6500 : 4200);
+    floatHeart(gain);
+  }
+
+  private void bounceHead() {
+    if (pet == null) return;
+    pet.animate().cancel();
+    pet.setPivotX(pet.getWidth() / 2f); pet.setPivotY(pet.getHeight() * 0.2f);
+    pet.animate().scaleX(1.04f).scaleY(0.96f).rotation(6f).setDuration(120)
+      .withEndAction(() -> pet.animate().scaleX(1f).scaleY(1f).rotation(-4f).setDuration(140)
+        .withEndAction(() -> pet.animate().rotation(0f).setDuration(120).start()).start()).start();
+  }
+  private void squashBody() {
+    if (pet == null) return;
+    pet.animate().cancel();
+    pet.setPivotX(pet.getWidth() / 2f); pet.setPivotY(pet.getHeight());
+    pet.animate().scaleX(1.08f).scaleY(0.90f).setDuration(110)
+      .withEndAction(() -> pet.animate().scaleX(0.96f).scaleY(1.06f).setDuration(120)
+        .withEndAction(() -> pet.animate().scaleX(1f).scaleY(1f).setDuration(120).start()).start()).start();
+  }
+  private void hopLegs() {
+    if (pet == null) return;
+    pet.animate().cancel();
+    pet.animate().translationY(-dp(16)).setDuration(120)
+      .withEndAction(() -> pet.animate().translationY(0f).setDuration(160).start()).start();
+  }
+
+  private void floatHeart(int gain) {
+    try {
+      if (heartView == null) {
+        heartView = new TextView(this);
+        heartView.setTextSize(18);
+        heartView.setTextColor(Color.parseColor("#ff4f8b"));
+        heartView.setShadowLayer(4f, 0f, 1f, Color.WHITE);
+        heartLp = new WindowManager.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, overlayType(),
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS, PixelFormat.TRANSLUCENT);
+        heartLp.gravity = Gravity.TOP | Gravity.START;
+      }
+      heartView.animate().cancel();
+      heartView.setText("+" + gain + " ♥");
+      heartView.setAlpha(1f); heartView.setTranslationY(0f);
+      int pw = petRoot.getWidth() > 0 ? petRoot.getWidth() : dp(80);
+      heartLp.x = petLp.x + pw / 2 - dp(18);
+      heartLp.y = Math.max(0, petLp.y - dp(8));
+      if (!heartAdded) { wm.addView(heartView, heartLp); heartAdded = true; }
+      else wm.updateViewLayout(heartView, heartLp);
+      heartView.setVisibility(View.VISIBLE);
+      heartView.animate().translationY(-dp(42)).alpha(0f).setDuration(900).withEndAction(() -> {
+        if (heartView != null) heartView.setVisibility(View.GONE);
+      }).start();
+    } catch (Exception ignored) {}
+  }
+
   // ---------------- 单击：随机换一个表情或动作 ----------------
   private int lastReact = -1; private String lastLine = null; private final List<Long> tapTimes = new ArrayList<>();
   private int faceByName(String mood) {
@@ -568,7 +730,7 @@ public class PetService extends Service {
     int f = -1;
     if (k >= 0) {
       lastReact = k;
-      if (k < exprs) { f = k; if (custom) exprOnBody(k, 5000); else if (ch.bodies > 1) setBody(RotationCore.nextIndex(body, ch.bodies, rnd)); }
+      if (k < exprs) { f = k; if (custom) exprOnBody(k, 5000); else if (ch.bodies > 1) setBody(nextUnlockedBody(body)); }
       else playAction(1 + (k - exprs));
     }
     if (f < 0) f = faceByName(mood);
@@ -686,7 +848,7 @@ public class PetService extends Service {
     Chars.Line l = pick(ch.lines);
     reactUntil = System.currentTimeMillis() + 8000; stopAction();
     if (ch.faces > 1) { int f = l.face; if (f == face) f = (face + 1 + rnd.nextInt(ch.faces - 1)) % ch.faces; l = lineFor(f, l); setFace(f); exprOnBody(f, 6000); }
-    if (ch.bodies > 1 && !(ch instanceof CustomPets.CustomCh)) setBody(body + 1);
+    if (ch.bodies > 1 && !(ch instanceof CustomPets.CustomCh)) setBody(nextUnlockedBody(body));
     say(l.text, -1, 4000);
   }
   private Chars.Line lineFor(int f, Chars.Line fallback) {
@@ -737,7 +899,7 @@ public class PetService extends Service {
   }
   private void setSize(int d) { st.setSize(d); applySize(); menuBox.setVisibility(View.GONE); refreshPanel(); }
   private void switchChar(Chars.Ch c) {
-    stopAction(); lastReact = -1; ch = c; st.setChar(c.id); body = 0; setBody(0); setFace(0); schedulePose(); scheduleIdle();
+    stopAction(); lastReact = -1; ch = c; st.setChar(c.id); body = (c instanceof CustomPets.CustomCh) ? 0 : Bond.idlePose(); setBody(body); setFace(0); schedulePose(); scheduleIdle();
     h.postDelayed(() -> greet(), 200);
   }
   private void spin() {

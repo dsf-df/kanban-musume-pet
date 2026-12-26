@@ -3,7 +3,7 @@ package com.iorzn.kanban;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Built-in character data (v1.7.1 — 看板娘, 8 transparent static poses). */
+/** Built-in character data (v1.7.1 — 看板娘, 9 transparent static poses). */
 public final class Chars {
   public static final String P_OPENAI = "openai", P_GEMINI = "gemini", P_ANTHROPIC = "anthropic";
 
@@ -24,14 +24,14 @@ public final class Chars {
     Ch l(int face, String mood, String... t) { for (String s : t) lines.add(new Line(face, mood, s)); return this; }
     Ch q(String... t) { for (String s : t) q.add(s.replace("{P}", "主人")); return this; }
     public String body(int i) { return "c/" + id + "_a" + i + ".webp"; }
-    public String turn(int i) { return body(i); }
+    public String turn(int i) { return "c/" + id + "_t" + i + ".webp"; }
     public String face(int i) { return "c/" + id + "_f" + i + ".webp"; }
   }
 
   public static final List<Ch> ALL = new ArrayList<>();
   static {
-    String[] blueFaces = {"端庄", "闲坐", "侧颜", "临水", "相依", "跃起", "同坐", "依偎"};
-    ALL.add(new Ch("blue", "看板娘", "国风仙姿 · 八姿版", 8, 8, 8, blueFaces, "", "",
+    String[] blueFaces = {"端庄", "闲坐", "侧颜", "临水", "相依", "跃起", "同坐", "依偎", "眨眼"};
+    ALL.add(new Ch("blue", "看板娘", "国风仙姿 · 九姿版", 9, 4, 9, blueFaces, "", "",
         P_OPENAI, "https://api.openai.com/v1", "gpt-4o-mini")
       .l(0, "冷漠", "凡尘喧嚣，难得此处尚算清静。", "既已唤我，便直言何事吧。")
       .l(1, "沉思", "世事如雾，唯有本心不可轻移。", "莫急，容我静思片刻。")

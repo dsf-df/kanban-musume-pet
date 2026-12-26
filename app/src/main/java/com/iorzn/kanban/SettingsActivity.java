@@ -106,6 +106,17 @@ public class SettingsActivity extends Activity {
     l.addView(Ui.btn(this, "🎨 自定义角色（用自己的图片做看板娘 / 导入导出角色包）", v -> startActivity(new Intent(this, CustomPetsActivity.class)), false));
 
     } else if ("interact".equals(page)) {
+    l.addView(Ui.h2(this, "♥ 好感度"));
+    TextView aff = Ui.p(this, Bond.summary(this)); l.addView(aff);
+    android.widget.ProgressBar bar = new android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+    bar.setMax(100); bar.setProgress(Bond.progress(Bond.points(this)));
+    l.addView(bar, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 18)));
+    Switch unlockAll = new Switch(this); unlockAll.setText("提前解锁全部姿势"); unlockAll.setTextSize(14);
+    unlockAll.setChecked(Bond.unlockAll(this));
+    unlockAll.setOnCheckedChangeListener((bb, on) -> { Bond.setUnlockAll(this, on); refreshPet(); });
+    l.addView(unlockAll);
+    l.addView(Ui.p(this, "点头部 +2 ♥，点身体或腿部 +1 ♥。Lv.2 解锁「相依」，Lv.3 解锁「依偎」，Lv.4 解锁「眨眼」。打开上面的开关可以立刻看到全部 9 套姿势。"));
+
     l.addView(Ui.h2(this, "🔀 随机轮换"));
     l.addView(sw("随机轮换表情和动作（每隔 20~60 秒随机换个表情或做个动作，你在和她互动时不会打断）", "idle_on", true));
     l.addView(Ui.p(this, "随机换角色（在自带角色和你做的角色之间轮换）"));
