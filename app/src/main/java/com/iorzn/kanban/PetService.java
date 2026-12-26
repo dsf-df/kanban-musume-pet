@@ -117,7 +117,7 @@ public class PetService extends Service {
   }
 
   @Override public void onDestroy() {
-    running = false; stopBodyAnim(); h.removeCallbacksAndMessages(null); try { unregisterReceiver(screenRx); } catch (Exception ignored) {}
+    running = false; stopBreath(); stopBodyAnim(); h.removeCallbacksAndMessages(null); try { unregisterReceiver(screenRx); } catch (Exception ignored) {}
     if (agent != null) agent.cancel(); agent = null; DriveService.overlayHook = null; instance = null;
     ConfirmCb pc = pendingRemote; pendingRemote = null; if (pc != null) pc.done(false);
     try { if (petRoot != null) wm.removeView(petRoot); } catch (Exception ignored) {}
@@ -157,6 +157,7 @@ public class PetService extends Service {
     petRoot.addView(pet, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, dp(st.sizeDp())));
     ring = new HoldRing(this); petRoot.addView(ring, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
     pet.setImageBitmap(bmp(ch.body(0)));
+    startBreath();
     petLp = new WindowManager.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, overlayType(),
         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS, PixelFormat.TRANSLUCENT);
     petLp.gravity = Gravity.TOP | Gravity.START;
@@ -215,6 +216,27 @@ public class PetService extends Service {
     h.postDelayed(() -> snap(false), 150);
   }
   private Object bodyAnimDrawable;
+  
+  private android.animation.ObjectAnimator breathAnim;
+  private void startBreath() {
+    if (pet == null) return;
+    stopBreath();
+    pet.post(() -> {
+      if (pet == null) return;
+      pet.setPivotX(pet.getWidth() / 2f);
+      pet.setPivotY(pet.getHeight());
+      breathAnim = android.animation.ObjectAnimator.ofFloat(pet, "scaleY", 1f, 1.022f, 1f);
+      breathAnim.setDuration(2600);
+      breathAnim.setRepeatCount(android.animation.ValueAnimator.INFINITE);
+      breathAnim.setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator());
+      breathAnim.start();
+    });
+  }
+  private void stopBreath() {
+    if (breathAnim != null) { breathAnim.cancel(); breathAnim = null; }
+    if (pet != null) pet.setScaleY(1f);
+  }
+
   private void stopBodyAnim() {
     if (bodyAnimDrawable != null && Build.VERSION.SDK_INT >= 28) {
       try { ((android.graphics.drawable.AnimatedImageDrawable) bodyAnimDrawable).stop(); } catch (Exception ignored) {}

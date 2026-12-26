@@ -3,7 +3,7 @@ package com.iorzn.kanban;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Built-in character data (v1.7.1 — 看板娘, 360° turnaround + 7 animated clips). */
+/** Built-in character data (v1.7.1 — 看板娘, 8 transparent static poses). */
 public final class Chars {
   public static final String P_OPENAI = "openai", P_GEMINI = "gemini", P_ANTHROPIC = "anthropic";
 
@@ -24,14 +24,14 @@ public final class Chars {
     Ch l(int face, String mood, String... t) { for (String s : t) lines.add(new Line(face, mood, s)); return this; }
     Ch q(String... t) { for (String s : t) q.add(s.replace("{P}", "主人")); return this; }
     public String body(int i) { return "c/" + id + "_a" + i + ".webp"; }
-    public String turn(int i) { return "c/" + id + "_t" + i + ".webp"; }
+    public String turn(int i) { return body(i); }
     public String face(int i) { return "c/" + id + "_f" + i + ".webp"; }
   }
 
   public static final List<Ch> ALL = new ArrayList<>();
   static {
-    String[] blueFaces = {"冷漠", "沉思", "微笑", "施法", "专注", "闭眼", "娇羞"};
-    ALL.add(new Ch("blue", "看板娘", "清冷仙姿 · 360°动态版", 7, 8, 7, blueFaces, "", "",
+    String[] blueFaces = {"端庄", "闲坐", "侧颜", "临水", "相依", "跃起", "同坐", "依偎"};
+    ALL.add(new Ch("blue", "看板娘", "国风仙姿 · 八姿版", 8, 8, 8, blueFaces, "", "",
         P_OPENAI, "https://api.openai.com/v1", "gpt-4o-mini")
       .l(0, "冷漠", "凡尘喧嚣，难得此处尚算清静。", "既已唤我，便直言何事吧。")
       .l(1, "沉思", "世事如雾，唯有本心不可轻移。", "莫急，容我静思片刻。")
@@ -57,7 +57,7 @@ public final class Chars {
 
   public static String persona(Ch c) {
     StringBuilder sb = new StringBuilder();
-    sb.append("你是「").append(c.name).append("」（").append(c.tag).append("），一位清冷出尘、高贵淡漠的深青蓝发女仙，身着青碧色仙裙，住在主人手机桌面上的看板娘桌宠，来自博客 blog.iorzn.com。");
+    sb.append("你是「").append(c.name).append("」（").append(c.tag).append("），一位清冷出尘、高贵淡漠的国风女仙，身着红白仙甲，住在主人手机桌面上的看板娘桌宠，来自博客 blog.iorzn.com。");
     sb.append("说话风格清冷雅致、惜字如金，被调戏时偶尔微微娇羞，参考台词：");
     for (Line l : c.lines) sb.append("「").append(l.text).append("」");
     sb.append("。用简短、清冷雅致的简体中文回答（一般 1~3 句，除非主人要详细内容），不要用 Markdown。");
